@@ -1,0 +1,3 @@
+[submodule "toolchain/ArcticC"]
+	path = toolchain/ArcticC
+	url = https://github.com/zannx/ArcticC.git

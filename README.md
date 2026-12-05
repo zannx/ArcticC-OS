@@ -4,16 +4,21 @@ ArcticC OS je samostojen operacijski sistem za x86. Projekt vsebuje namizje, vgr
 
 ## Gradnja
 
-Za gradnjo potrebujete združljiv prevajalnik ArcticC z gonilniki za trenutno razvojno različico sistema ter GCC za 32-bitni x86. Trenutna razvojna slika je odvisna od lokalnih sprememb v prevajalniku. Ko bodo objavljene, bo tu navedena preverjena revizija prevajalnika.
+Podmodul `toolchain/ArcticC` določa točno revizijo prevajalnika, jedra in gonilnikov. Za gradnjo potrebujete Git, PowerShell 7, .NET SDK 10 ter GCC in GNU binutils s podporo za 32-bitni x86.
 
-Iz korena tega repozitorija z združljivim prevajalnikom na `PATH` zaženite:
+Prenesite repozitorij z GitHuba in zaženite gradnjo v PowerShellu:
 
 ```powershell
-New-Item -ItemType Directory -Force build | Out-Null
-arcticc image . --format bin --hardware-preview --keyboard sl --gcc C:\orodja\gcc.exe -o build\ArcticC-OS.bin
+git clone --recurse-submodules https://github.com/zannx/ArcticC-OS.git
+Set-Location ArcticC-OS
+./build.ps1
 ```
 
-Ukaz zgradi sliko Multiboot za zagonski nalagalnik, kot je Limine. Izvorna koda sistema in grafični elementi so v mapah `src` in `ui`. `os-tests.json` opisuje scenarije za referenčni emulator z začasnim diskom ArcticFS.
+Uporabite `./build.ps1 -Gcc C:\msys64\mingw32\bin\gcc.exe`, če GCC za x86 v Windows ni na `PATH`. Na Ubuntu 24.04 namestite paketa `gcc-multilib` in `binutils`.
+
+Gradnja ustvari sliko Multiboot `build/ArcticC-OS.bin` za zagonski nalagalnik, kot je Limine, in njeno kontrolno vsoto `build/ArcticC-OS.bin.sha256`. Potek **Build ArcticC OS** v GitHub Actions obe datoteki shrani v artefakt `ArcticC-OS`.
+
+Izvorna koda sistema in grafični elementi so v mapah `src` in `ui`. `os-tests.json` opisuje scenarije za referenčni emulator z začasnim diskom ArcticFS.
 
 Zagon razvojne slike z navideznega SATA diska je bil preverjen v QEMU s SeaBIOS in 32 MiB RAM-a. Zaznava notranjega diska AHCI in branje prvega sektorja sta bila preverjena tudi na fizičnem računalniku. Preizkus namestitve in zagona z notranjega diska prek UEFI je še odprt.
 
