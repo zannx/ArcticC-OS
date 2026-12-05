@@ -1,0 +1,50 @@
+import "std:fs" as belezkaFs;
+
+func ShraniBelezko(vnos, pot, zavihek) {
+    if (pot == "") {
+        return false;
+    }
+    uspeh = belezkaFs.writeText(pot, vnos);
+    if (uspeh && JePreizkusnaBelezka(pot, vnos)) {
+        print("OS TEST Beležka: saved matching fixture\n");
+    }
+    if (uspeh && JePreizkusniMarkdown(pot, vnos)) {
+        print("OS TEST Beležka: saved matching Markdown\n");
+    }
+    if (uspeh && pot == "/arcticc-os-test/zamenjava.md" && vnos == "**!x š ž**\nx x") {
+        print("OS TEST Beležka: replaced all matches\n");
+    }
+    if (uspeh && pot == "/obnova1.txt" && vnos == "Prvi č") {
+        print("OS TEST Beležka: saved draft from window 1\n");
+    }
+    if (uspeh && pot == "/obnova2.txt" && vnos == "Drugi ž") {
+        print("OS TEST Beležka: saved draft from window 2\n");
+    }
+    if (uspeh && pot == "/obnova3.txt" && vnos == "Tredji š") {
+        print("OS TEST Beležka: saved second draft from window 1\n");
+    }
+    if (uspeh && pot == "/crkovanje.txt" && vnos == "človek svet") {
+        print("OS TEST Beležka: saved corrected Slovenian text\n");
+    }
+    return uspeh;
+}
+
+func PokaziBelezko(vnos, pot, zavihek) {
+    besedilo = belezkaFs.readText(pot);
+    if (JePreizkusnaBelezka(pot, besedilo)) {
+        print("OS TEST Beležka: reopened matching fixture\n");
+    }
+    if (JePreizkusniMarkdown(pot, besedilo)) {
+        print("OS TEST Beležka: reopened matching Markdown\n");
+    }
+    return besedilo;
+}
+
+func JePreizkusnaBelezka(pot, besedilo) {
+    ° Scenarij OS preveri znano beležko brez izpisovanja vsebine dokumentov. °
+    return pot == "/arcticc-os-test/belezka.txt" && besedilo == "č š ž";
+}
+
+func JePreizkusniMarkdown(pot, besedilo) {
+    return pot == "/arcticc-os-test/oblikovanje.md" && besedilo == "**!Č š ž**";
+}

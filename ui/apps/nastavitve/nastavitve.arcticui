@@ -1,0 +1,38 @@
+<Form Title="Nastavitve zaslona" Width="908" FontSize="24" Background="#142536" Foreground="#F1F8FB" CornerRadius="14"
+      TitleBarBackground="#203F4E" TitleBarForeground="#F1F8FB" ControlBackground="#2B5063"
+      ControlForeground="#F1F8FB" CloseBackground="#873C45">
+    <StackPanel Orientation="Horizontal" Background="#142536">
+        <StackPanel Width="224" Background="#193B48" CornerRadius="10">
+            <TextBlock Text="Trenutni prikaz" FontSize="16" Height="26" Foreground="#9CDED3" />
+            <Button Text="Širina (px)" Image="icons/action-width.png" ShowImageCaption="true" Click="ZaslonSirina" Width="194" Height="38" FontSize="16" Background="#285763" CornerRadius="6" />
+            <Button Text="Višina (px)" Image="icons/action-height.png" ShowImageCaption="true" Click="ZaslonVisina" Width="194" Height="38" FontSize="16" Background="#285763" CornerRadius="6" />
+            <Button Text="Način prikaza" Image="icons/display.png" ShowImageCaption="true" Click="ZaslonNacin" Width="194" Height="38" FontSize="16" Background="#285763" CornerRadius="6" />
+            <TextBlock Text="0 fiksni" FontSize="16" Foreground="#C3DCE4" />
+            <TextBlock Text="1 samodejni" FontSize="16" Foreground="#C3DCE4" />
+        </StackPanel>
+        <StackPanel Width="608" Background="#193B48" CornerRadius="10">
+            <TextBlock Text="Povečava vmesnika" FontSize="16" Height="24" Foreground="#9CDED3" />
+            <StackPanel Orientation="Horizontal" Background="#142E3B" CornerRadius="8">
+                <Button Text="75 %" Click="ZaslonPovecava75" Width="96" Height="34" FontSize="16" Background="#276078" CornerRadius="6" />
+                <Button Text="85 %" Click="ZaslonPovecava85" Width="96" Height="34" FontSize="16" Background="#276078" CornerRadius="6" />
+                <Button Text="100 %" Click="ZaslonPovecava100" Width="96" Height="34" FontSize="16" Background="#276078" CornerRadius="6" />
+                <TextBlock Text="Trenutno: {zoom} %" Width="232" Height="34" FontSize="16" Foreground="#D4E7ED" />
+            </StackPanel>
+            <TextBlock Text="Način prikaza" FontSize="16" Height="24" Foreground="#9CDED3" />
+            <StackPanel Orientation="Horizontal" Background="#142E3B" CornerRadius="8">
+                <Button Text="Samodejno" Image="icons/action-refresh.png" ShowImageCaption="true" Click="ZaslonSamodejno" Width="228" Height="38" FontSize="16" Background="#286758" CornerRadius="6" />
+                <Button Text="Zadrži velikost" Image="icons/action-stop.png" ShowImageCaption="true" Click="ZaslonFiksiraj" Width="228" Height="38" FontSize="16" Background="#285763" CornerRadius="6" />
+            </StackPanel>
+            <TextBlock Text="Fiksna ločljivost" FontSize="16" Height="24" Foreground="#9CDED3" />
+            <StackPanel Orientation="Horizontal" Background="#142E3B" CornerRadius="8">
+                <Button Text="1024 x 768" Image="icons/display.png" ShowImageCaption="true" Click="ZaslonOsnovni" Width="164" Height="38" FontSize="16" Background="#285763" CornerRadius="6" />
+                <Button Text="1280 x 960" Image="icons/display.png" ShowImageCaption="true" Click="ZaslonVeliki" Width="164" Height="38" FontSize="16" Background="#285763" CornerRadius="6" />
+                <Button Text="1920 x 1080" Image="icons/display.png" ShowImageCaption="true" Click="ZaslonFullHd" Width="164" Height="38" FontSize="16" Background="#285763" CornerRadius="6" />
+            </StackPanel>
+            <Button Text="Meje samodejnega prikaza" Image="icons/action-grid.png" Open="meje.arcticui" Width="368" Height="38" FontSize="16" Background="#31536F" CornerRadius="6" />
+            <TextBlock Text="Ločljivost: širina v px ali 0 ob neuspehu." FontSize="16" Foreground="#C3DCE4" />
+            <TextBlock Text="Rezultat -1: sprememba povečave ni uspela." FontSize="16" Foreground="#C3DCE4" />
+        </StackPanel>
+    </StackPanel>
+    <TextBlock Text="Rezultat: {counter}" Height="36" FontSize="16" Background="#203F4E" Foreground="#F1F8FB" CornerRadius="7" />
+</Form>

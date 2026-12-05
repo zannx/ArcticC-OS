@@ -1,0 +1,12 @@
+<Form Title="Iskanje datotek" Width="860" FontSize="16" Background="#122437" Foreground="#E5F0F6" CornerRadius="14">
+    <TextBox Name="input" Label="Ime ali del poti" Placeholder="belezka" Background="#EFF8FA" CornerRadius="7" />
+    <StackPanel Background="#19394A" CornerRadius="9">
+        <StackPanel Orientation="Horizontal" Background="#122E3C" CornerRadius="7">
+            <Button Text="Najdi" Image="icons/action-search.png" Click="IskanjePrvi" Width="62" Height="36" Background="#216458" CornerRadius="7" />
+            <Button Text="Prejšnji" Image="icons/action-back.png" Click="IskanjePrejsnji" Width="62" Height="36" Background="#245267" CornerRadius="7" />
+            <Button Text="Naslednji" Image="icons/action-next.png" Click="IskanjeNaslednji" Width="62" Height="36" Background="#245267" CornerRadius="7" />
+            <TextBlock Text="Išči po poti na virtualnem disku." Foreground="#A1D6D1" />
+        </StackPanel>
+        <TextBlock Text="{result}" Height="32" />
+    </StackPanel>
+</Form>

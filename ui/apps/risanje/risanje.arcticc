@@ -1,0 +1,72 @@
+import "std:system" as risanjeSistem;
+import "../../../src/poti-slik.arcticc" as potiRisanja;
+
+func RisanjeModra(vnos) {
+    return risanjeIzberiBarvo(2710705, "Čopič: modra");
+}
+
+func RisanjeRdeca(vnos) {
+    return risanjeIzberiBarvo(12929874, "Čopič: rdeča");
+}
+
+func RisanjeZelena(vnos) {
+    return risanjeIzberiBarvo(2196842, "Čopič: smaragdna");
+}
+
+func RisanjeBela(vnos) {
+    return risanjeIzberiBarvo(16777215, "Radira je izbrana.");
+}
+
+func RisanjeCrna(vnos) {
+    return risanjeIzberiBarvo(2438722, "Čopič: ogljena");
+}
+
+func RisanjeRjava(vnos) {
+    return risanjeIzberiBarvo(10641726, "Čopič: bakrena");
+}
+
+func RisanjeRumena(vnos) {
+    return risanjeIzberiBarvo(14589759, "Čopič: sončno rumena");
+}
+
+func RisanjeVijolicna(vnos) {
+    return risanjeIzberiBarvo(7548846, "Čopič: vijolična");
+}
+
+func RisanjePocisti(vnos) {
+    risanjeSistem.canvasClear();
+    return "Platno je počiščeno.";
+}
+
+func RisanjeRazveljavi(vnos) {
+    if (risanjeSistem.canvasUndo()) {
+        return "Sprememba je razveljavljena.";
+    }
+    return "Ni spremembe za razveljavitev.";
+}
+
+func RisanjePonovi(vnos) {
+    if (risanjeSistem.canvasRedo()) {
+        return "Sprememba je ponovljena.";
+    }
+    return "Ni razveljavljene spremembe.";
+}
+
+func RisanjeShrani(pot) {
+    if (risanjeSistem.canvasSave(potiRisanja.potRisbe(pot))) {
+        return "Risba je shranjena.";
+    }
+    return "Shranjevanje ni uspelo. Preveri pot in ArcticFS v2.";
+}
+
+func RisanjeOdpri(pot) {
+    if (risanjeSistem.canvasLoad(potiRisanja.potRisbe(pot))) {
+        return "Risba je odprta.";
+    }
+    return "Risbe PPM 40 × 28 ni mogoče odpreti.";
+}
+
+func risanjeIzberiBarvo(barva, opis) {
+    risanjeSistem.canvasColor(barva);
+    return opis;
+}

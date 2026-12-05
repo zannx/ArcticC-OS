@@ -1,0 +1,20 @@
+<Form Title="Upravitelj opravil" Width="870" FontSize="24" Background="#142536" Foreground="#F1F8FB" CornerRadius="14"
+      TitleBarBackground="#203F4E" TitleBarForeground="#F1F8FB" ControlBackground="#2B5063"
+      ControlForeground="#F1F8FB" CloseBackground="#873C45" OnClose="ZapriUpraviteljOpravil">
+    <StackPanel Background="#193B48" CornerRadius="10">
+        <TextBlock Text="Procesi v ozadju" Height="26" FontSize="16" Foreground="#9CDED3" />
+        <StackPanel Orientation="Horizontal" Background="#142E3B" CornerRadius="8">
+            <Button Text="Osveži seznam" Image="icons/action-refresh.png" ShowImageCaption="true" Click="PrikaziOpravila" Width="202" Height="38" FontSize="16" Background="#286758" CornerRadius="6" />
+            <Button Text="Zaženi paket" Image="icons/action-launch.png" Open="zagon.arcticui" Width="202" Height="38" FontSize="16" Background="#31536F" CornerRadius="6" />
+        </StackPanel>
+        <TextBlock Text="{result}" Height="36" FontSize="16" Background="#203F4E" Foreground="#F1F8FB" CornerRadius="6" />
+    </StackPanel>
+    <StackPanel Background="#193B48" CornerRadius="10">
+        <TextBox Name="input" Label="PID procesa" Placeholder="npr. 3" Height="36" FontSize="16" Background="#F8FBFC" InputForeground="#10232F" CornerRadius="6" />
+        <StackPanel Orientation="Horizontal" Background="#142E3B" CornerRadius="8">
+            <Button Text="Preveri PID" Image="icons/action-info.png" ShowImageCaption="true" Click="PodrobnostiOpravila" Width="202" Height="38" FontSize="16" Background="#31536F" CornerRadius="6" />
+            <Button Text="Ustavi proces" Image="icons/action-stop.png" ShowImageCaption="true" Click="UstaviOpravilo" Width="202" Height="38" FontSize="16" Background="#863A51" CornerRadius="6" />
+        </StackPanel>
+        <TextBlock Text="Za ustavitev najprej preveri PID." FontSize="16" Foreground="#C3DCE4" />
+    </StackPanel>
+</Form>

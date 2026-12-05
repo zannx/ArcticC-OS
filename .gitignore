@@ -1,0 +1,13 @@
+/bin/
+/build/
+/out/
+/.arcticc-storage-*
+*.img
+*.raw
+*.qcow2
+*.fd
+*.bin
+*.efi
+*.log
+*.pem
+*.key

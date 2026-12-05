@@ -1,0 +1,16 @@
+<Form Title="Rezultati računala" Width="652" FontSize="16" Background="#122437" Foreground="#E8F4F7" CornerRadius="16"
+      TitleBarBackground="#17374A" TitleBarForeground="#F5FAFC" ControlBackground="#27475C"
+      ControlForeground="#E8F4F7" CloseBackground="#873C45">
+    <TextBlock Text="{counter}" Height="64" FontSize="36" Background="#0C1C29" Foreground="#AEEADB" CornerRadius="12" />
+    <TextBlock Text="Zadnji štirje rezultati v tej seji." Height="22" Foreground="#B4D3DE" />
+    <StackPanel Orientation="Horizontal" Background="#19394D" CornerRadius="10">
+        <Button Width="124" Height="38" Text="Zadnji" Image="icons/action-latest.png" ShowImageCaption="true"
+                Click="RacunZadnjiRezultat" Background="#285A58" CornerRadius="7" />
+        <Button Width="136" Height="38" Text="Starejši" Image="icons/action-previous.png" ShowImageCaption="true"
+                Click="RacunStarejsiRezultat" Background="#285064" CornerRadius="7" />
+        <Button Width="136" Height="38" Text="Novejši" Image="icons/action-next.png" ShowImageCaption="true"
+                Click="RacunNovejsiRezultat" Background="#285064" CornerRadius="7" />
+        <Button Width="136" Height="38" Text="Počisti" Image="icons/action-clear-history.png" ShowImageCaption="true"
+                Click="RacunIzbrisiZgodovino" Background="#684936" CornerRadius="7" />
+    </StackPanel>
+</Form>

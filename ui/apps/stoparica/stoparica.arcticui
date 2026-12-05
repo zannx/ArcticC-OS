@@ -1,0 +1,15 @@
+<Form Title="Štoparica" Width="652" FontSize="16" Background="#132736" Foreground="#E8F4F7" CornerRadius="16"
+      TitleBarBackground="#17374A" TitleBarForeground="#F5FAFC" ControlBackground="#27475C"
+      ControlForeground="#E8F4F7" CloseBackground="#873C45">
+    <TextBlock Text="{counter}" Height="76" FontSize="44" Background="#0C1C29" Foreground="#AEEADB" CornerRadius="15" />
+    <TextBlock Text="Skupni čas v stotinkah sekunde" Height="22" Foreground="#B4D3DE" />
+    <StackPanel Orientation="Horizontal" Background="#19394D" CornerRadius="12">
+        <Button Width="84" Height="42" Text="Začni ali nadaljuj" Image="icons/action-start.png" Click="StoparicaZacni" Background="#236E62" CornerRadius="10" />
+        <Button Width="84" Height="42" Text="Premor" Image="icons/action-pause.png" Click="StoparicaUstavi" Background="#6D513B" CornerRadius="10" />
+        <Button Width="84" Height="42" Text="Zabeleži krog" Image="icons/action-lap.png" Click="StoparicaKrog" Background="#285064" CornerRadius="10" />
+        <Button Width="84" Height="42" Text="Osveži prikaz" Image="icons/action-refresh.png" Click="StoparicaIzmeri" Background="#285064" CornerRadius="10" />
+        <Button Width="84" Height="42" Text="Ponastavi" Image="icons/action-reset.png" Click="StoparicaPocisti" Background="#534A80" CornerRadius="10" />
+    </StackPanel>
+    <Button Width="218" Height="40" Text="Preglej kroge" Image="icons/action-laps.png" ShowImageCaption="true"
+            Open="krogi.arcticui" Background="#285A58" CornerRadius="9" />
+</Form>

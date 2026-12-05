@@ -1,0 +1,40 @@
+import "std:system" as opravilaSistem;
+
+opravilaIzbraniPid = "";
+
+func PrikaziOpravila(vnos) {
+    opravilaIzbraniPid = "";
+    return opravilaSistem.backgroundTasks();
+}
+
+func PodrobnostiOpravila(pid) {
+    opravilaIzbraniPid = pid;
+    return opravilaSistem.taskInfo(pid);
+}
+
+func UstaviOpravilo(pid) {
+    if (opravilaIzbraniPid == "" || opravilaIzbraniPid != pid) {
+        return "Vpiši PID in najprej izberi Preveri PID.";
+    }
+    opravilaIzbraniPid = "";
+    if (opravilaSistem.stopTask(pid)) {
+        return "Proces je ustavljen.";
+    }
+
+    return "Proces ni več aktiven ali PID ni veljaven.";
+}
+
+func ZapriUpraviteljOpravil() {
+    opravilaIzbraniPid = "";
+    return true;
+}
+
+func ZazeniPaketOpravil(pot) {
+    if (pot == "") {
+        return "Vpiši pot do nameščenega paketa.";
+    }
+    if (opravilaSistem.launchApp(pot)) {
+        return "Paket je zagnan. Osveži seznam opravil.";
+    }
+    return "Paketa ni bilo mogoče zagnati.";
+}

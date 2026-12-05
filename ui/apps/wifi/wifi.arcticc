@@ -1,0 +1,28 @@
+import "std:system" as wifiSistem;
+
+func WifiPovezi(geslo) {
+    rezultat = wifiSistem.wifiConnect(geslo);
+    if (rezultat == 1) {
+        ipv4 = wifiSistem.wifiDhcp();
+        if (ipv4 == 1) {
+            return "Povezan. Naslov IPv4 pokaže net ip.";
+        }
+        if (ipv4 == 0) {
+            return "Povezava Wi-Fi je bila prekinjena.";
+        }
+        return "Povezan. Naslov IPv4 ni bil dodeljen.";
+    }
+    if (rezultat == 0) {
+        return "Najprej izberi omrežje.";
+    }
+    if (rezultat == -1) {
+        return "Gonilnik Wi-Fi ni na voljo.";
+    }
+    if (rezultat == -2) {
+        return "Vpiši veljavno geslo za izbrano omrežje.";
+    }
+    if (rezultat == -4) {
+        return "Varnostni način izbranega omrežja ni podprt.";
+    }
+    return "Povezava ni uspela. wifi native status";
+}

@@ -1,0 +1,45 @@
+import "std:fs" as iskanjeFs;
+
+zadnjeIskanje = "";
+iskalnaVrstica = -1;
+
+func IskanjePrvi(vnos) {
+    iskalnaVrstica = -1;
+    return IskanjePremakni(vnos, 1);
+}
+
+func IskanjeNaslednji(vnos) {
+    return IskanjePremakni(vnos, 1);
+}
+
+func IskanjePrejsnji(vnos) {
+    return IskanjePremakni(vnos, -1);
+}
+
+func IskanjePremakni(vnos, smer) {
+    if (!iskanjeFs.available()) {
+        return "Trajna shramba ni priklopljena.";
+    }
+    if (vnos == "") {
+        return "Vpiši del imena ali poti.";
+    }
+    if (zadnjeIskanje != vnos) {
+        zadnjeIskanje = vnos;
+        iskalnaVrstica = -1;
+    }
+    stevilo = iskanjeFs.findFileCount(vnos);
+    if (stevilo <= 0) {
+        iskalnaVrstica = -1;
+        return "Ni zadetkov.";
+    }
+    if (iskalnaVrstica < 0 && smer < 0) {
+        iskalnaVrstica = stevilo - 1;
+    } else {
+        iskalnaVrstica = (iskalnaVrstica + stevilo + smer) % stevilo;
+    }
+    return iskanjeFs.findFile(vnos, iskalnaVrstica);
+}
+
+func steviloZadetkov(vnos) {
+    return iskanjeFs.findFileCount(vnos);
+}

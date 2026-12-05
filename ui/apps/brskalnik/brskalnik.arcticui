@@ -1,0 +1,7 @@
+<Form Title="Brskalnik" Width="680" FontSize="16" Background="#EAF1F5" Foreground="#173148" CornerRadius="10"
+      TitleBarBackground="#20394C" TitleBarForeground="#F2F8FC" ControlBackground="#304D63"
+      ControlForeground="#F2F8FC" CloseBackground="#873C45">
+    <TextBox Name="input" Label="Naslov" ShowLabel="false" Placeholder="Vnesi spletni naslov" Width="640"
+             Height="34" CornerRadius="5" Background="#FFFFFF" InputForeground="#173148" />
+    <BrowserPage Width="640" Height="336" Background="#FFFFFF" Foreground="#182F42" CornerRadius="6" />
+</Form>

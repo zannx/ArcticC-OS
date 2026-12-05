@@ -1,0 +1,17 @@
+<Form Title="Koš" Width="860" FontSize="16" Background="#122437" Foreground="#E5F0F6" CornerRadius="14">
+    <TextBox Name="input" Label="Izvirna pot datoteke" Placeholder="/belezka.txt" Background="#EFF8FA" CornerRadius="7" />
+    <StackPanel Background="#19394A" CornerRadius="9">
+        <TextBlock Text="Datoteke v košu" Foreground="#A1D6D1" />
+        <StackPanel Orientation="Horizontal" Background="#122E3C" CornerRadius="7">
+            <Button Text="Prejšnja datoteka v košu" Image="icons/action-back.png" Click="KosPrejsnji" Width="62" Height="36" Background="#245267" CornerRadius="7" />
+            <Button Text="Naslednja datoteka v košu" Image="icons/action-next.png" Click="KosNaslednji" Width="62" Height="36" Background="#245267" CornerRadius="7" />
+            <Button Text="Obnovi na izvirno pot" Image="icons/action-restore.png" Click="KosObnovi" Width="62" Height="36" Background="#216458" CornerRadius="7" />
+            <TextBlock Text="Izberi datoteko in jo obnovi na izvirno pot." Foreground="#A1D6D1" />
+        </StackPanel>
+        <TextBlock Text="{result}" Height="32" />
+    </StackPanel>
+    <StackPanel Orientation="Horizontal" Background="#19394A" CornerRadius="7">
+        <Button Text="Premakni vpisano datoteko v koš" Image="icons/trash.png" Click="KosPremakni" Width="62" Height="36" Background="#6D513A" CornerRadius="7" />
+        <TextBlock Text="Premakni datoteko z vpisane poti v koš." />
+    </StackPanel>
+</Form>

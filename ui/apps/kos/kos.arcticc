@@ -1,0 +1,59 @@
+import "std:fs" as kosFs;
+
+kosovaVrstica = -1;
+izbranoVKosu = null;
+
+func KosPremakni(pot) {
+    if (!kosFs.available()) {
+        return "Trajna shramba ni priklopljena.";
+    }
+    if (!kosFs.trashFile(pot)) {
+        return "Premik ni uspel. Preveri pot, dovoljenja in prostor.";
+    }
+    izbranoVKosu = null;
+    kosovaVrstica = -1;
+    return "Datoteka je v košu.";
+}
+
+func KosNaslednji(vnos) {
+    return KosIzberiVnos(1);
+}
+
+func KosPrejsnji(vnos) {
+    return KosIzberiVnos(-1);
+}
+
+func KosIzberiVnos(smer) {
+    if (!kosFs.available()) {
+        return "Trajna shramba ni priklopljena.";
+    }
+    steviloVnosov = kosFs.trashCount();
+    if (steviloVnosov <= 0) {
+        izbranoVKosu = null;
+        kosovaVrstica = -1;
+        return "Koš je prazen.";
+    }
+    if (kosovaVrstica < 0 && smer < 0) {
+        kosovaVrstica = steviloVnosov - 1;
+    } else {
+        kosovaVrstica = (kosovaVrstica + steviloVnosov + smer) % steviloVnosov;
+    }
+    izbranoVKosu = kosFs.trashEntry(kosovaVrstica);
+    return izbranoVKosu;
+}
+
+func KosObnovi(pot) {
+    if (!kosFs.available()) {
+        return "Trajna shramba ni priklopljena.";
+    }
+    obnovitvenaPot = izbranoVKosu;
+    if (obnovitvenaPot == null) {
+        obnovitvenaPot = pot;
+    }
+    if (!kosFs.restoreFile(obnovitvenaPot)) {
+        return "Obnovitev ni uspela. Preveri izvirno mapo in ime.";
+    }
+    izbranoVKosu = null;
+    kosovaVrstica = -1;
+    return "Datoteka je obnovljena.";
+}

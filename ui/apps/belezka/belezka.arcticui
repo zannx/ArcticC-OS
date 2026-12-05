@@ -1,0 +1,41 @@
+<Form Title="Beležka" Width="808" EditorWindows="3" FontSize="16" Background="#EAF1F5" Foreground="#173148" CornerRadius="10"
+      TitleBarBackground="#20394C" TitleBarForeground="#F2F8FC" ControlBackground="#304D63"
+      ControlForeground="#F2F8FC" CloseBackground="#873C45">
+    <TabStrip Labels="Dokument 1|Dokument 2|Dokument 3|Dokument 4" SaveDocument="ShraniBelezko" Height="30"
+              CornerRadius="8" Background="#D6E4ED" Foreground="#173148" />
+    <StackPanel Orientation="Horizontal" Height="54" CornerRadius="8" Background="#DDE9EF">
+        <Button Text="Odpri datoteko" Image="icons/notepad-open.png" FileDialog="Open" Click="PokaziBelezko" Width="38" Height="30"
+                CornerRadius="7" FontSize="16" Background="#F8FBFD" Foreground="#23435D" />
+        <Button Text="Shrani" Image="icons/notepad-save-light.png" Click="ShraniBelezko" Width="38" Height="30" FontSize="16" CornerRadius="7"
+                Background="#216753" Foreground="#FFFFFF" />
+        <Button Text="Shrani kot" Image="icons/notepad-save-as.png" FileDialog="SaveAs" Width="38" Height="30" FontSize="16" CornerRadius="7"
+                Background="#F8FBFD" Foreground="#23435D" />
+        <Button Text="Datoteka" Image="icons/notepad-file-menu.png" EditorCommand="FileMenu" Width="128" Height="30" CornerRadius="6" Background="#C7DAE5" Foreground="#173148" />
+        <Button Text="Uredi" Image="icons/notepad-edit-menu.png" EditorCommand="EditMenu" Width="98" Height="30" CornerRadius="6" Background="#C7DAE5" Foreground="#173148" />
+        <Button Text="Pogled" Image="icons/notepad-view-menu.png" EditorCommand="ViewMenu" Width="108" Height="30" CornerRadius="6" Background="#C7DAE5" Foreground="#173148" />
+        <Button Text="Markdown" Image="icons/notepad-markdown-menu.png" EditorCommand="MarkdownMenu" Width="132" Height="30" CornerRadius="6" Background="#C7DAE5" Foreground="#173148" />
+        <TextBlock Text="" />
+    </StackPanel>
+    <StackPanel Orientation="Horizontal" Height="54" CornerRadius="8" Background="#DDE9EF">
+        <Button Text="Naslov" Image="icons/notepad-heading.png" EditorCommand="Heading" Width="34" Height="30" CornerRadius="6" Background="#F6FAFC" />
+        <Button Text="Označen seznam" Image="icons/notepad-bullets.png" EditorCommand="Bullets" Width="34" Height="30" CornerRadius="6" Background="#F6FAFC" />
+        <Button Text="Oštevilčen seznam" Image="icons/notepad-numbered-list.png" EditorCommand="NumberedList" Width="34" Height="30" CornerRadius="6" Background="#F6FAFC" />
+        <Button Text="Zamakni element" Image="icons/notepad-indent.png" EditorCommand="IndentList" Width="34" Height="30" CornerRadius="6" Background="#F6FAFC" />
+        <Button Text="Krepko (Ctrl+B)" Image="icons/notepad-bold.png" EditorCommand="Bold" Width="34" Height="30" CornerRadius="6" Background="#F6FAFC" />
+        <Button Text="Ležeče (Ctrl+I)" Image="icons/notepad-italic.png" EditorCommand="Italic" Width="34" Height="30" CornerRadius="6" Background="#F6FAFC" />
+        <Button Text="Prečrtano" Image="icons/notepad-strikethrough.png" EditorCommand="Strikethrough" Width="34" Height="30" CornerRadius="6" Background="#F6FAFC" />
+        <Button Text="Povezava (Ctrl+K)" Image="icons/notepad-link.png" EditorCommand="Link" Width="34" Height="30" CornerRadius="6" Background="#F6FAFC" />
+        <Button Text="Lokalna slika" Image="icons/notepad-image.png" EditorCommand="Image" Width="34" Height="30" CornerRadius="6" Background="#F6FAFC" />
+        <Button Text="Tabela" Image="icons/notepad-table.png" EditorCommand="Table" Width="34" Height="30" CornerRadius="6" Background="#F6FAFC" />
+        <Button Text="Odstrani oblikovanje" Image="icons/notepad-clear-formatting.png" EditorCommand="ClearFormatting" Width="34" Height="30" CornerRadius="6" Background="#F6FAFC" />
+        <Button Text="Predogled ali izvor" Image="icons/notepad-preview.png" EditorCommand="MarkdownPreview" Width="34" Height="30" CornerRadius="6" Background="#D3E5ED" />
+        <Button Text="Najdi (Ctrl+F)" Image="icons/notepad-find.png" EditorCommand="Find" Width="34" Height="30" CornerRadius="6" Background="#F6FAFC" />
+        <Button Text="Preveri črkovanje (F7)" Image="icons/notepad-spelling.png" EditorCommand="Spelling" Width="34" Height="30" CornerRadius="6" Background="#F6FAFC" />
+        <Button Text="Uporabi predlog (Ctrl+F7)" Image="icons/notepad-accept-spelling.png" EditorCommand="AcceptSpelling" Width="34" Height="30" CornerRadius="6" Background="#D3E5ED" />
+    </StackPanel>
+    <TextBox Name="input" Label="Besedilo" ShowLabel="false" Multiline="true" FontSize="16"
+             Height="300" CornerRadius="6" Background="#FFFFFF" InputForeground="#000000" />
+    <StackPanel Orientation="Horizontal" Height="42" CornerRadius="8" Background="#DDE9EF">
+        <TextBlock Text="{result}" EditorStatus="true" FontSize="16" Height="18" Foreground="#1F495D" />
+    </StackPanel>
+</Form>

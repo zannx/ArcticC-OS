@@ -1,0 +1,21 @@
+<Form Title="Slike" Width="812" FontSize="16" Background="#1B2939" Foreground="#EBF3F7" CornerRadius="14"
+      TitleBarBackground="#29394D" TitleBarForeground="#F2F7FC" ControlBackground="#39516A"
+      ControlForeground="#F2F7FC" CloseBackground="#873C45">
+    <StackPanel Orientation="Horizontal" Height="56" CornerRadius="8" Background="#263B4C">
+        <Button Text="Odpri sliko PPM" Image="icons/action-open.png" Click="SlikaOdpri" Width="48" Height="32" CornerRadius="6" Background="#216753" />
+        <Button Text="Zasuk levo" Image="icons/action-rotate-left.png" Click="SlikaZasukLevo" Width="44" Height="32" CornerRadius="6" Background="#39516A" />
+        <Button Text="Zasuk desno" Image="icons/action-rotate-right.png" Click="SlikaZasukDesno" Width="44" Height="32" CornerRadius="6" Background="#39516A" />
+        <Button Text="Povečaj" Image="icons/action-zoom-in.png" Click="SlikaPovecaj" Width="44" Height="32" CornerRadius="6" Background="#39516A" />
+        <Button Text="Pomanjšaj" Image="icons/action-zoom-out.png" Click="SlikaPomanjsaj" Width="44" Height="32" CornerRadius="6" Background="#39516A" />
+        <Button Text="Prilagodi pogledu" Image="icons/action-fit.png" Click="SlikaPrilagodi" Width="44" Height="32" CornerRadius="6" Background="#39516A" />
+        <TextBox Name="input" Label="Pot do slike PPM" ShowLabel="false" Placeholder="/risba.ppm"
+                 Height="32" CornerRadius="6" Background="#EDF4F7" InputForeground="#182F42" />
+        <Button Text="Prejšnja slika na disku" Image="icons/action-back.png" Click="SlikaPrejsnja" Width="44" Height="32" CornerRadius="6" Background="#39516A" />
+        <Button Text="Naslednja slika na disku" Image="icons/action-next.png" Click="SlikaNaslednja" Width="44" Height="32" CornerRadius="6" Background="#39516A" />
+    </StackPanel>
+    <PixelCanvas ReadOnly="true" Width="640" Height="448" />
+    <StackPanel Orientation="Horizontal" Height="48" CornerRadius="8" Background="#263B4C">
+        <TextBlock Text="PPM P6 | 40 x 28" Width="192" Height="24" Background="#39516A" CornerRadius="5" />
+        <TextBlock Text="{result}" Height="24" />
+    </StackPanel>
+</Form>

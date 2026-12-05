@@ -1,0 +1,87 @@
+import "std:display" as zaslon;
+
+func ZaslonPovecava75(vnos) {
+    return nastaviPovecavo(75);
+}
+
+func ZaslonPovecava85(vnos) {
+    return nastaviPovecavo(85);
+}
+
+func ZaslonPovecava100(vnos) {
+    return nastaviPovecavo(100);
+}
+
+func nastaviPovecavo(odstotek) {
+    if (zaslon.setZoom(odstotek)) {
+        return zaslon.zoom();
+    }
+    return -1;
+}
+
+func ZaslonSamodejno(vnos) {
+    if (zaslon.setAutomatic(true)) {
+        return zaslon.width();
+    }
+    return 0;
+}
+
+func ZaslonFiksiraj(vnos) {
+    if (zaslon.setAutomatic(false)) {
+        return zaslon.width();
+    }
+    return 0;
+}
+
+func ZaslonOsnovni(vnos) {
+    return nastaviZaslon(1024, 768);
+}
+
+func ZaslonVeliki(vnos) {
+    return nastaviZaslon(1280, 960);
+}
+
+func ZaslonFullHd(vnos) {
+    return nastaviZaslon(1920, 1080);
+}
+
+func ZaslonMeja1280(vnos) {
+    return nastaviMejoZaslona(1280, 960);
+}
+
+func ZaslonMeja1920(vnos) {
+    return nastaviMejoZaslona(1920, 1080);
+}
+
+func ZaslonMeja2560(vnos) {
+    return nastaviMejoZaslona(2560, 1600);
+}
+
+func ZaslonSirina(vnos) {
+    return zaslon.width();
+}
+
+func ZaslonVisina(vnos) {
+    return zaslon.height();
+}
+
+func ZaslonNacin(vnos) {
+    if (zaslon.isAutomatic()) {
+        return 1;
+    }
+    return 0;
+}
+
+func nastaviZaslon(sirina, visina) {
+    if (zaslon.setMode(sirina, visina)) {
+        return zaslon.width();
+    }
+    return 0;
+}
+
+func nastaviMejoZaslona(sirina, visina) {
+    if (zaslon.setLimits(sirina, visina)) {
+        return zaslon.width();
+    }
+    return 0;
+}

@@ -1,0 +1,215 @@
+{
+  "storage": true,
+  "cases": [
+    {
+      "name": "Zagon referenčnega namizja",
+      "expectSerial": ["Boot storage check: ArcticFS catalog valid.", "ArcticC OS: pripravljeno", "GUI ready"]
+    },
+    {
+      "name": "Vnos č š ž in odpiranje okna Shrani kot",
+      "inputs": [
+        { "click": [206, 740] },
+        { "click": [512, 350] },
+        { "keys": ["č", " ", "š", " ", "ž"] },
+        { "click": [210, 148] }
+      ],
+      "expectSerial": ["GUI app opened: apps/belezka/belezka.arcticui", "GUI file picker opened: 2"]
+    },
+    {
+      "name": "Ustvarjanje nove mape v oknu Shrani kot",
+      "inputs": [
+        { "click": [492, 557] },
+        { "keys": ["a", "r", "c", "t", "i", "c", "c", "-", "o", "s", "-", "t", "e", "s", "t", "Enter"] }
+      ],
+      "expectSerial": ["GUI file picker folder created"],
+      "screenshot": true
+    },
+    {
+      "name": "Shranjevanje beležke v novo mapo",
+      "inputs": [
+        { "keys": ["b", "e", "l", "e", "z", "k", "a", ".", "t", "x", "t", "Enter"] }
+      ],
+      "expectSerial": ["OS TEST Beležka: saved matching fixture", "GUI document saved: 1"],
+      "screenshot": true
+    },
+    {
+      "name": "Ponovni zagon z istim začasnim diskom",
+      "restartBefore": true,
+      "expectSerial": ["Boot storage check: ArcticFS catalog valid.", "ArcticC OS: pripravljeno", "GUI ready"]
+    },
+    {
+      "name": "Odpiranje beležke iz Datotek in preverjanje č š ž",
+      "inputs": [
+        { "click": [150, 740] },
+        { "click": [450, 397] },
+        { "click": [450, 397] },
+        { "click": [450, 313] },
+        { "click": [450, 313] }
+      ],
+      "expectSerial": [
+        "GUI file explorer directory: /",
+        "GUI app opened: apps/datoteke/datoteke.arcticui",
+        "GUI file explorer directory: /arcticc-os-test",
+        "OS TEST Beležka: reopened matching fixture",
+        "GUI app input loaded",
+        "GUI app opened: apps/belezka/belezka.arcticui",
+        "GUI desktop document opened"
+      ],
+      "screenshot": true
+    },
+    {
+      "name": "Urejanje, zamenjava in shranjevanje Markdowna",
+      "inputs": [
+        { "keys": ["Ctrl+a", "Ctrl+x", "Ctrl+v", "Ctrl+a", "Ctrl+c", "x", "Ctrl+z", "Ctrl+y", "Ctrl+a", "Ctrl+v"] },
+        { "keys": ["Ctrl+h", "č", "Tab", "Č", "Enter"] },
+        { "click": [93, 278] },
+        { "keys": ["!", "Ctrl+a", "Ctrl+b", "Ctrl+Shift+s"] },
+        { "keys": ["o", "b", "l", "i", "k", "o", "v", "a", "n", "j", "e", ".", "m", "d", "Enter"] }
+      ],
+      "expectSerial": ["GUI file picker opened: 2", "OS TEST Beležka: saved matching Markdown", "GUI document saved: 1"],
+      "screenshot": true
+    },
+    {
+      "name": "Prikaz Markdowna v predogledu",
+      "inputs": [
+        { "click": [685, 160] },
+        { "click": [500, 554] }
+      ],
+      "expectSerial": ["GUI editor preview: markdown"],
+      "screenshot": true
+    },
+    {
+      "name": "Ikona v orodni vrstici preklopi med izvorom in predogledom",
+      "inputs": [
+        { "click": [740, 228] },
+        { "click": [740, 228] }
+      ],
+      "expectSerial": ["GUI editor preview: source", "GUI editor preview: markdown"],
+      "screenshot": true
+    },
+    {
+      "name": "Zagon za preverjanje nedavnih datotek",
+      "restartBefore": true,
+      "expectSerial": ["ArcticC OS: pripravljeno", "GUI ready"]
+    },
+    {
+      "name": "Ponovno odpiranje Markdowna prek nedavnih datotek",
+      "inputs": [
+        { "click": [206, 740] },
+        { "click": [308, 148] },
+        { "click": [500, 284] },
+        { "click": [500, 224] }
+      ],
+      "expectSerial": ["OS TEST Beležka: reopened matching Markdown", "GUI app input loaded", "GUI recent document opened"],
+      "screenshot": true
+    },
+    {
+      "name": "Zamenjaj vse z ujemanjem velikih in malih črk",
+      "inputs": [
+        { "keys": ["Ctrl+End", "Enter", "Č", " ", "č", "Ctrl+h", "č", "Tab", "x"] },
+        { "click": [490, 354] },
+        { "keys": ["Ctrl+Shift+s", "z", "a", "m", "e", "n", "j", "a", "v", "a", ".", "m", "d", "Enter"] }
+      ],
+      "expectSerial": ["GUI file picker opened: 2", "OS TEST Beležka: replaced all matches", "GUI document saved: 1"],
+      "screenshot": true
+    },
+    {
+      "name": "Vnos treh različnih osnutkov v ločeni okni",
+      "inputs": [
+        { "keys": ["Ctrl+n", "P", "r", "v", "i", " ", "č", "Ctrl+n", "T", "r", "e", "d", "j", "i", " ", "š"] },
+        { "keys": ["Ctrl+Shift+n", "D", "r", "u", "g", "i", " ", "ž"] }
+      ],
+      "expectSerial": ["GUI editor window opened: 2"],
+      "screenshot": true
+    },
+    {
+      "name": "Obnova dveh oken in osnutkov po ponovnem zagonu",
+      "restartBefore": true,
+      "expectSerial": ["GUI document session restored: 0", "GUI document session restored: 1", "GUI ready"],
+      "screenshot": true
+    },
+    {
+      "name": "Shranjevanje drugega obnovljenega zavihka v prvem oknu",
+      "inputs": [
+        { "keys": ["Ctrl+Shift+s", "o", "b", "n", "o", "v", "a", "3", ".", "t", "x", "t", "Enter"] }
+      ],
+      "expectSerial": ["GUI file picker opened: 2", "OS TEST Beležka: saved second draft from window 1", "GUI document saved: 3"]
+    },
+    {
+      "name": "Shranjevanje obnovljenega osnutka v prvem oknu",
+      "inputs": [
+        { "click": [380, 100] },
+        { "keys": ["Ctrl+Shift+s", "o", "b", "n", "o", "v", "a", "1", ".", "t", "x", "t", "Enter"] }
+      ],
+      "expectSerial": ["GUI file picker opened: 2", "OS TEST Beležka: saved draft from window 1", "GUI document saved: 2"]
+    },
+    {
+      "name": "Shranjevanje obnovljenega osnutka v drugem oknu",
+      "inputs": [
+        { "click": [374, 740] },
+        { "keys": ["Ctrl+Shift+s", "o", "b", "n", "o", "v", "a", "2", ".", "t", "x", "t", "Enter"] }
+      ],
+      "expectSerial": ["GUI file picker opened: 2", "OS TEST Beležka: saved draft from window 2", "GUI document saved: 1"]
+    },
+    {
+      "name": "Črkovalnik poišče tipkarsko napako v slovenskem besedilu",
+      "inputs": [
+        { "keys": ["Ctrl+n", "č", "l", "o", "v", "e", "k", " ", "s", "v", "t", "e", "F7"] }
+      ],
+      "expectSerial": ["GUI editor spelling checked"],
+      "screenshot": true
+    },
+    {
+      "name": "Uporaba predloga in shranjevanje popravljenega besedila",
+      "inputs": [
+        { "keys": ["Ctrl+F7", "Ctrl+Shift+s", "c", "r", "k", "o", "v", "a", "n", "j", "e", ".", "t", "x", "t", "Enter"] }
+      ],
+      "expectSerial": ["GUI file picker opened: 2", "OS TEST Beležka: saved corrected Slovenian text", "GUI document saved: 2"],
+      "screenshot": true
+    },
+    {
+      "name": "Povečava Datotek in iskanje na novem položaju",
+      "restartBefore": true,
+      "inputs": [
+        { "click": [150, 740] },
+        { "click": [916, 117] },
+        { "click": [899, 113] },
+        { "keys": ["a", "r", "c", "t", "i", "c", "c", "-", "o", "s", "-", "t", "e", "s", "t"] },
+        { "click": [411, 215] },
+        { "click": [411, 215] }
+      ],
+      "expectSerial": [
+        "GUI app opened: apps/datoteke/datoteke.arcticui",
+        "GUI application form maximized",
+        "GUI file explorer directory: /arcticc-os-test"
+      ],
+      "screenshot": true
+    },
+    {
+      "name": "Velike sličice odprejo meni izbrane datoteke",
+      "inputs": [
+        { "click": [968, 665] },
+        { "rightClick": [391, 260] }
+      ],
+      "expectSerial": ["GUI explorer context: file"],
+      "screenshot": true
+    },
+    {
+      "name": "Preklop sličic nazaj v podrobni seznam",
+      "inputs": [
+        { "keys": ["Escape"] },
+        { "click": [914, 665] },
+        { "rightClick": [411, 215] },
+        { "keys": ["Escape"] }
+      ],
+      "expectSerial": ["GUI explorer context: file"],
+      "screenshot": true
+    },
+    {
+      "name": "Povrnitev običajne velikosti Datotek",
+      "inputs": [{ "click": [961, 18] }],
+      "expectSerial": ["GUI application form restored"],
+      "screenshot": true
+    }
+  ]
+}

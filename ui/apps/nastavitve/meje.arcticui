@@ -1,0 +1,14 @@
+<Form Title="Meje samodejnega prikaza" Width="724" FontSize="24" Background="#142536" Foreground="#F1F8FB" CornerRadius="14"
+      TitleBarBackground="#203F4E" TitleBarForeground="#F1F8FB" ControlBackground="#2B5063"
+      ControlForeground="#F1F8FB" CloseBackground="#873C45">
+    <StackPanel Background="#193B48" CornerRadius="10">
+        <TextBlock Text="Največja velikost v samodejnem načinu" Height="26" FontSize="16" Foreground="#9CDED3" />
+        <StackPanel Orientation="Horizontal" Background="#142E3B" CornerRadius="8">
+            <Button Text="1280 x 960" Image="icons/action-grid.png" ShowImageCaption="true" Click="ZaslonMeja1280" Width="168" Height="38" FontSize="16" Background="#285763" CornerRadius="6" />
+            <Button Text="1920 x 1080" Image="icons/action-grid.png" ShowImageCaption="true" Click="ZaslonMeja1920" Width="168" Height="38" FontSize="16" Background="#285763" CornerRadius="6" />
+            <Button Text="2560 x 1600" Image="icons/action-grid.png" ShowImageCaption="true" Click="ZaslonMeja2560" Width="168" Height="38" FontSize="16" Background="#285763" CornerRadius="6" />
+        </StackPanel>
+        <TextBlock Text="Fiksni način ohrani izbrano ločljivost." FontSize="16" Foreground="#C3DCE4" />
+        <TextBlock Text="Trenutna širina po spremembi: {counter} px" Height="32" FontSize="16" Background="#203F4E" CornerRadius="6" />
+    </StackPanel>
+</Form>

@@ -1,0 +1,20 @@
+<Form Title="O sistemu" Width="816" FontSize="24" Background="#142536" Foreground="#F1F8FB" CornerRadius="14"
+      TitleBarBackground="#203F4E" TitleBarForeground="#F1F8FB" ControlBackground="#2B5063"
+      ControlForeground="#F1F8FB" CloseBackground="#873C45">
+    <StackPanel Background="#193B48" CornerRadius="10">
+        <TextBlock Text="ArcticC OS" FontSize="24" Foreground="#9CDED3" />
+        <TextBlock Text="Arhitektura: 32-bitni x86" FontSize="16" Foreground="#C3DCE4" />
+    </StackPanel>
+    <StackPanel Background="#193B48" CornerRadius="10">
+        <TextBlock Text="Sistemski podatki" FontSize="16" Height="24" Foreground="#9CDED3" />
+        <StackPanel Orientation="Horizontal" Background="#142E3B" CornerRadius="8">
+            <Button Text="Prosti RAM (KiB)" Image="icons/memory.png" ShowImageCaption="true" Click="SistemPomnilnik" Width="324" Height="38" FontSize="16" Background="#285763" CornerRadius="6" />
+            <Button Text="Čas delovanja (s)" Image="icons/clock.png" ShowImageCaption="true" Click="SistemDelovanje" Width="324" Height="38" FontSize="16" Background="#285763" CornerRadius="6" />
+        </StackPanel>
+        <StackPanel Orientation="Horizontal" Background="#142E3B" CornerRadius="8">
+            <Button Text="Shramba (0 ali 1)" Image="icons/disk.png" ShowImageCaption="true" Click="SistemShramba" Width="324" Height="38" FontSize="16" Background="#285763" CornerRadius="6" />
+            <Button Text="Število paketov" Image="icons/apps.png" ShowImageCaption="true" Click="SistemPaketi" Width="324" Height="38" FontSize="16" Background="#285763" CornerRadius="6" />
+        </StackPanel>
+        <TextBlock Text="Rezultat: {counter}" Height="36" FontSize="16" Background="#203F4E" CornerRadius="6" />
+    </StackPanel>
+</Form>

@@ -1,0 +1,8 @@
+<Form Title="Wi-Fi" Width="484" FontSize="16" Background="#122437" Foreground="#E5F0F6" CornerRadius="10"
+      TitleBarBackground="#203F4E" TitleBarForeground="#F1F8FB" ControlBackground="#2B5063"
+      ControlForeground="#F1F8FB" CloseBackground="#873C45">
+    <WifiNetworks Width="444" Height="188" Background="#19394A" Foreground="#E5F0F6" />
+    <TextBox Label="Geslo" Password="true" Placeholder="Vnesi geslo" Height="32" Background="#EFF8FA" InputForeground="#10232F" CornerRadius="6" />
+    <Button Text="Poveži" Click="WifiPovezi" Width="120" Height="32" Background="#216458" CornerRadius="6" />
+    <TextBlock Text="{result}" Height="30" Background="#203F4E" Foreground="#F1F8FB" CornerRadius="6" />
+</Form>

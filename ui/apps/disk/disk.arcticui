@@ -1,0 +1,13 @@
+<Form Title="Upravljanje diska" Width="836" FontSize="24" Background="#142536" Foreground="#F1F8FB" CornerRadius="14"
+      TitleBarBackground="#203F4E" TitleBarForeground="#F1F8FB" ControlBackground="#2B5063"
+      ControlForeground="#F1F8FB" CloseBackground="#873C45">
+    <StackPanel Background="#193B48" CornerRadius="10">
+        <TextBlock Text="Nosilec C: ArcticFS" Height="24" FontSize="16" Foreground="#9CDED3" />
+        <StackPanel Orientation="Horizontal" Background="#142E3B" CornerRadius="8">
+            <Button Text="Poraba prostora" Image="icons/disk.png" ShowImageCaption="true" Click="StanjeDiska" ResultTarget="Input" Width="204" Height="38" FontSize="16" Background="#285763" CornerRadius="6" />
+            <Button Text="Oznaka nosilca" Image="icons/action-info.png" ShowImageCaption="true" Click="OznakaDiska" ResultTarget="Input" Width="204" Height="38" FontSize="16" Background="#31536F" CornerRadius="6" />
+            <Button Text="Preveri katalog" Image="icons/action-check.png" ShowImageCaption="true" Click="PreveriDisk" ResultTarget="Input" Width="204" Height="38" FontSize="16" Background="#286758" CornerRadius="6" />
+        </StackPanel>
+        <TextBox Name="input" Label="Poročilo" Multiline="true" FontSize="12" Height="254" Background="#F8FBFC" InputForeground="#10232F" CornerRadius="6" />
+    </StackPanel>
+</Form>

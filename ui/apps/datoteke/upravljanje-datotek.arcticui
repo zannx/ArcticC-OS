@@ -1,0 +1,19 @@
+<Form Title="Upravljanje datotek" Width="804" FontSize="16" Background="#122437" Foreground="#E5F0F6" CornerRadius="14">
+    <TextBox Name="input" Label="Pot na disku" Placeholder="/uporabniki/uporabnik/dokumenti" Background="#EFF8FA" />
+    <StackPanel Background="#19394A" CornerRadius="9">
+        <TextBlock Text="Vsebina in mape" Foreground="#A1D6D1" />
+        <StackPanel Orientation="Horizontal" Background="#122E3C" CornerRadius="7">
+            <Button Text="Odpri datoteko" Image="icons/action-open.png" Click="OdpriDatoteko" Width="62" Height="36" Background="#245267" CornerRadius="7" />
+            <Button Text="Naslednji vnos v mapi" Image="icons/action-next.png" Click="NaslednjaDatoteka" Width="62" Height="36" Background="#245267" CornerRadius="7" />
+            <Button Text="Ustvari mapo" Image="icons/folder-add.png" Click="UstvariMapo" Width="62" Height="36" Background="#216458" CornerRadius="7" />
+            <TextBlock Text="Odpri, preglej mape ali ustvari novo." />
+        </StackPanel>
+        <TextBlock Text="Premik datoteke" Foreground="#A1D6D1" />
+        <StackPanel Orientation="Horizontal" Background="#122E3C" CornerRadius="7">
+            <Button Text="Izberi datoteko za premik" Image="icons/action-select.png" Click="IzberiDatoteko" Width="62" Height="36" Background="#6D513A" CornerRadius="7" />
+            <Button Text="Premakni na ciljno pot" Image="icons/action-move.png" Click="PremakniDatoteko" Width="62" Height="36" Background="#216458" CornerRadius="7" />
+            <TextBlock Text="Označi vir, nato vnesi ciljno pot." />
+        </StackPanel>
+    </StackPanel>
+    <TextBlock Text="{result}" Height="32" Foreground="#A1D6D1" />
+</Form>

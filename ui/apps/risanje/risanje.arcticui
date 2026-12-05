@@ -1,0 +1,29 @@
+<Form Title="Risanje" Width="812" FontSize="16" Background="#EAF1EE" Foreground="#203C3C" CornerRadius="14"
+      TitleBarBackground="#234949" TitleBarForeground="#F2FAF7" ControlBackground="#39605C"
+      ControlForeground="#F2FAF7" CloseBackground="#873C45">
+    <StackPanel Orientation="Horizontal" Height="56" CornerRadius="8" Background="#CFDFDA">
+        <Button Text="Odpri risbo" Image="icons/action-open.png" Click="RisanjeOdpri" Width="48" Height="32" CornerRadius="6" Background="#335C58" />
+        <Button Text="Shrani risbo" Image="icons/action-save.png" Click="RisanjeShrani" Width="48" Height="32" CornerRadius="6" Background="#216753" />
+        <Button Text="Počisti platno" Image="icons/action-reset.png" Click="RisanjePocisti" Width="48" Height="32" CornerRadius="6" Background="#865035" />
+        <Button Text="Razveljavi spremembo" Image="icons/action-undo.png" Click="RisanjeRazveljavi" Width="48" Height="32" CornerRadius="6" Background="#335C58" />
+        <Button Text="Ponovi razveljavljeno spremembo" Image="icons/action-redo.png" Click="RisanjePonovi" Width="48" Height="32" CornerRadius="6" Background="#335C58" />
+        <TextBox Name="input" Label="Pot do risbe" ShowLabel="false" Placeholder="/risba.ppm"
+                 Height="32" CornerRadius="6" Background="#F7FBF9" InputForeground="#203C3C" />
+    </StackPanel>
+    <StackPanel Orientation="Horizontal" Height="56" CornerRadius="8" Background="#DDE8DA">
+        <TextBlock Text="Barve" Width="88" Height="28" />
+        <Button Text="Ogljena" Image="icons/action-color.png" Click="RisanjeCrna" Width="44" Height="32" CornerRadius="6" Background="#253642" />
+        <Button Text="Modra" Image="icons/action-color.png" Click="RisanjeModra" Width="44" Height="32" CornerRadius="6" Background="#295CB1" />
+        <Button Text="Smaragdna" Image="icons/action-color.png" Click="RisanjeZelena" Width="44" Height="32" CornerRadius="6" Background="#21856A" />
+        <Button Text="Rdeča" Image="icons/action-color.png" Click="RisanjeRdeca" Width="44" Height="32" CornerRadius="6" Background="#C54B52" />
+        <Button Text="Bakrena" Image="icons/action-color.png" Click="RisanjeRjava" Width="44" Height="32" CornerRadius="6" Background="#A2613E" />
+        <Button Text="Sončno rumena" Image="icons/action-color.png" Click="RisanjeRumena" Width="44" Height="32" CornerRadius="6" Background="#DE9F3F" />
+        <Button Text="Vijolična" Image="icons/action-color.png" Click="RisanjeVijolicna" Width="44" Height="32" CornerRadius="6" Background="#732FAE" />
+        <Button Text="Radira" Image="icons/action-erase.png" Click="RisanjeBela" Width="52" Height="32" CornerRadius="6" Background="#415A69" />
+    </StackPanel>
+    <PixelCanvas Width="600" Height="420" />
+    <StackPanel Orientation="Horizontal" Height="48" CornerRadius="8" Background="#CFDFDA">
+        <TextBlock Text="Platno 40 x 28" Width="178" Height="24" Background="#EAF1EE" CornerRadius="5" />
+        <TextBlock Text="{result}" Height="24" />
+    </StackPanel>
+</Form>

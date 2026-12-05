@@ -1,0 +1,128 @@
+import "std:system" as stoparicaSistem;
+
+stopPogon = false;
+stopZacetek = 0;
+stopZbrano = 0;
+stopZadnjaOznaka = 0;
+stopNajkrajsi = 0;
+stopNajdaljsi = 0;
+stopStKrogov = 0;
+stopIndeksKroga = 0;
+stopZadnjiKrog = 0;
+stopPredzadnjiKrog = 0;
+stopTretjiKrog = 0;
+stopCetrtiKrog = 0;
+
+func StoparicaZacni(vnos) {
+    if (!stopPogon) {
+        stopZacetek = stoparicaSistem.uptimeTicks();
+        stopPogon = true;
+    }
+    return izmeriStoparico();
+}
+
+func StoparicaUstavi(vnos) {
+    stopZbrano = izmeriStoparico();
+    stopPogon = false;
+    return stopZbrano;
+}
+
+func izmeriStoparico() {
+    if (!stopPogon) {
+        return stopZbrano;
+    }
+    zdaj = stoparicaSistem.uptimeTicks();
+    if (zdaj >= stopZacetek) {
+        preteklo = zdaj - stopZacetek;
+    } else {
+        preteklo = 2147483647 - stopZacetek + zdaj + 1;
+    }
+    if (preteklo > 2147483647 - stopZbrano) {
+        return 2147483647;
+    }
+    return stopZbrano + preteklo;
+}
+
+func StoparicaIzmeri(vnos) {
+    return izmeriStoparico();
+}
+
+func StoparicaKrog(vnos) {
+    skupaj = izmeriStoparico();
+    if (!stopPogon) {
+        return skupaj;
+    }
+
+    trajanje = skupaj - stopZadnjaOznaka;
+    stopZadnjaOznaka = skupaj;
+    stopCetrtiKrog = stopTretjiKrog;
+    stopTretjiKrog = stopPredzadnjiKrog;
+    stopPredzadnjiKrog = stopZadnjiKrog;
+    stopZadnjiKrog = trajanje;
+    stopIndeksKroga = 0;
+    if (stopStKrogov == 0 || trajanje < stopNajkrajsi) {
+        stopNajkrajsi = trajanje;
+    }
+    if (trajanje > stopNajdaljsi) {
+        stopNajdaljsi = trajanje;
+    }
+    if (stopStKrogov < 4) {
+        stopStKrogov = stopStKrogov + 1;
+    }
+    izpisi("Štoparica: krog zabeležen.\n");
+    return skupaj;
+}
+
+func StoparicaPrikaziZadnjiKrog(vnos) {
+    stopIndeksKroga = 0;
+    return stopZadnjiKrog;
+}
+
+func StoparicaPrikaziStarejsiKrog(vnos) {
+    return premakniIzbraniKrog(1);
+}
+
+func StoparicaPrikaziNovejsiKrog(vnos) {
+    return premakniIzbraniKrog(-1);
+}
+
+func StoparicaPrikaziNajkrajsiKrog(vnos) {
+    return stopNajkrajsi;
+}
+
+func StoparicaPrikaziNajdaljsiKrog(vnos) {
+    return stopNajdaljsi;
+}
+
+func premakniIzbraniKrog(premik) {
+    naslednji = stopIndeksKroga + premik;
+    if (naslednji >= 0 && naslednji < stopStKrogov) {
+        stopIndeksKroga = naslednji;
+    }
+    if (stopIndeksKroga == 0) {
+        return stopZadnjiKrog;
+    }
+    if (stopIndeksKroga == 1) {
+        return stopPredzadnjiKrog;
+    }
+    if (stopIndeksKroga == 2) {
+        return stopTretjiKrog;
+    }
+    return stopCetrtiKrog;
+}
+
+func StoparicaPocisti(vnos) {
+    stopPogon = false;
+    stopZacetek = 0;
+    stopZbrano = 0;
+    stopZadnjaOznaka = 0;
+    stopNajkrajsi = 0;
+    stopNajdaljsi = 0;
+    stopStKrogov = 0;
+    stopIndeksKroga = 0;
+    stopZadnjiKrog = 0;
+    stopPredzadnjiKrog = 0;
+    stopTretjiKrog = 0;
+    stopCetrtiKrog = 0;
+    return 0;
+}

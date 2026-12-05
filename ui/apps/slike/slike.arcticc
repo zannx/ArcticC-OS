@@ -1,0 +1,114 @@
+import "std:system" as slikeSistem;
+import "std:fs" as slikeFs;
+import "../../../src/poti-slik.arcticc" as potiSlik;
+
+slikePrikazanaPot = "";
+slikeZadnjiVnos = "";
+slikePrikazaniIndeks = -1;
+
+func SlikaOdpri(pot) {
+    izbranaPot = potiSlik.potRisbe(pot);
+    if (slikeSistem.imageView(izbranaPot)) {
+        return slikePrikaziPot(izbranaPot, pot, -1);
+    }
+    return "Slike PPM 40 × 28 ni mogoče odpreti.";
+}
+
+func SlikaPrejsnja(vnos) {
+    return slikePremik(vnos, -1);
+}
+
+func SlikaNaslednja(vnos) {
+    return slikePremik(vnos, 1);
+}
+
+func SlikaZasukLevo(vnos) {
+    if (slikeSistem.imageRotateLeft()) {
+        return "Slika je zasukana levo.";
+    }
+    return "Najprej odpri sliko.";
+}
+
+func SlikaZasukDesno(vnos) {
+    if (slikeSistem.imageRotateRight()) {
+        return "Slika je zasukana desno.";
+    }
+    return "Najprej odpri sliko.";
+}
+
+func SlikaPovecaj(vnos) {
+    return slikePovecava(slikeSistem.imageZoomIn());
+}
+
+func SlikaPomanjsaj(vnos) {
+    return slikePovecava(slikeSistem.imageZoomOut());
+}
+
+func SlikaPrilagodi(vnos) {
+    return slikePovecava(slikeSistem.imageFit());
+}
+
+func slikePovecava(odstotek) {
+    if (odstotek == 100) {
+        return "Povečava: 100 %";
+    }
+    if (odstotek == 200) {
+        return "Povečava: 200 %";
+    }
+    if (odstotek == 400) {
+        return "Povečava: 400 %";
+    }
+    return "Najprej odpri sliko.";
+}
+
+func slikePremik(vnos, korak) {
+    if (!slikeFs.available()) {
+        return "Trajna shramba ni priklopljena.";
+    }
+    stevilo = slikeFs.findFileCount(".ppm");
+    trenutna = slikePrikazanaPot;
+    if (vnos != "" && vnos != slikeZadnjiVnos) {
+        trenutna = vnos;
+    }
+    vrsta = slikeNajdiIndeks(trenutna, stevilo);
+    if (vrsta == -1 && korak < 0) {
+        vrsta = 0;
+    }
+    for (poskus = 0; poskus < stevilo; poskus = poskus + 1) {
+        vrsta = vrsta + korak;
+        if (vrsta < 0) {
+            vrsta = stevilo - 1;
+        }
+        if (vrsta >= stevilo) {
+            vrsta = 0;
+        }
+        zadetek = slikeFs.findFile(".ppm", vrsta);
+        if (zadetek != null && slikeSistem.imageView(zadetek)) {
+            return slikePrikaziPot(zadetek, vnos, vrsta);
+        }
+    }
+    return "Na disku ni podprtih slik PPM 40 × 28.";
+}
+
+func slikeNajdiIndeks(pot, stevilo) {
+    if (pot == "") {
+        return -1;
+    }
+    if (slikePrikazaniIndeks >= 0 && slikePrikazaniIndeks < stevilo &&
+        slikeFs.findFile(".ppm", slikePrikazaniIndeks) == pot) {
+        return slikePrikazaniIndeks;
+    }
+    for (indeks = 0; indeks < stevilo; indeks = indeks + 1) {
+        if (slikeFs.findFile(".ppm", indeks) == pot) {
+            return indeks;
+        }
+    }
+    return -1;
+}
+
+func slikePrikaziPot(pot, vnos, indeks) {
+    slikePrikazanaPot = pot;
+    slikeZadnjiVnos = vnos;
+    slikePrikazaniIndeks = indeks;
+    return pot;
+}

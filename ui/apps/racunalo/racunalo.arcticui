@@ -1,0 +1,56 @@
+<Form Title="Računalo" Width="560" FontSize="16" Background="#122437" Foreground="#E8F4F7" CornerRadius="16"
+      TitleBarBackground="#17374A" TitleBarForeground="#F5FAFC" ControlBackground="#27475C"
+      ControlForeground="#E8F4F7" CloseBackground="#873C45">
+    <TextBlock Text="{counter}" Width="520" Height="56" FontSize="36" Background="#0C1C29" Foreground="#AEEADB" CornerRadius="12" />
+    <TextBlock Text="Celoštevilsko računanje" Height="20" Foreground="#B4D3DE" />
+    <StackPanel Width="520" Orientation="Horizontal" Background="#19394D" CornerRadius="10">
+        <Button Width="70" Height="34" Text="MC" Click="RacunPomnilnikPocisti" Background="#285064" CornerRadius="7" />
+        <Button Width="70" Height="34" Text="MR" Click="RacunPomnilnikPriklic" Background="#285064" CornerRadius="7" />
+        <Button Width="70" Height="34" Text="M+" Click="RacunPomnilnikPristej" Background="#285064" CornerRadius="7" />
+        <Button Width="70" Height="34" Text="M-" Click="RacunPomnilnikOdstej" Background="#285064" CornerRadius="7" />
+        <Button Width="70" Height="34" Text="MS" Click="RacunPomnilnikShrani" Background="#285064" CornerRadius="7" />
+    </StackPanel>
+    <StackPanel Width="520" Orientation="Horizontal" Background="#19394D" CornerRadius="10">
+        <Button Width="76" Height="34" Text="%" Click="RacunOdstotek" Background="#244D5E" CornerRadius="7" />
+        <Button Width="76" Height="34" Text="Kvadrat" Image="icons/operator-square.png" Click="RacunKvadrat"
+                Background="#244D5E" CornerRadius="7" />
+        <Button Width="108" Height="34" Text="Kvadratni koren" Image="icons/operator-root.png" Click="RacunKoren"
+                Background="#244D5E" CornerRadius="7" />
+        <Button Width="148" Height="34" Text="Zgodovina" Image="icons/action-history.png" ShowImageCaption="true"
+                Open="zgodovina.arcticui" Background="#285A58" CornerRadius="7" />
+    </StackPanel>
+    <StackPanel Width="520" Orientation="Horizontal" Background="#102234" CornerRadius="10">
+        <Button Width="108" Height="34" Text="CE" Click="RacunPocistiVnos" Background="#684936" CornerRadius="7" />
+        <Button Width="108" Height="34" Text="C" Click="RacunPocisti" Background="#684936" CornerRadius="7" />
+        <Button Width="108" Height="34" Text="Izbriši zadnjo števko" Image="icons/action-backspace.png" Click="RacunIzbrisi"
+                Background="#315971" CornerRadius="7" />
+        <Button Width="108" Height="34" Text="Deli" Image="icons/operator-divide.png" Click="RacunDeli"
+                Background="#2D5961" CornerRadius="7" />
+    </StackPanel>
+    <StackPanel Width="520" Orientation="Horizontal" Background="#102234" CornerRadius="10">
+        <Button Width="108" Height="34" Text="7" Click="Racun7" Background="#233D57" CornerRadius="7" />
+        <Button Width="108" Height="34" Text="8" Click="Racun8" Background="#233D57" CornerRadius="7" />
+        <Button Width="108" Height="34" Text="9" Click="Racun9" Background="#233D57" CornerRadius="7" />
+        <Button Width="108" Height="34" Text="Pomnoži" Image="icons/operator-multiply.png" Click="RacunZmnozi"
+                Background="#2D5961" CornerRadius="7" />
+    </StackPanel>
+    <StackPanel Width="520" Orientation="Horizontal" Background="#102234" CornerRadius="10">
+        <Button Width="108" Height="34" Text="4" Click="Racun4" Background="#233D57" CornerRadius="7" />
+        <Button Width="108" Height="34" Text="5" Click="Racun5" Background="#233D57" CornerRadius="7" />
+        <Button Width="108" Height="34" Text="6" Click="Racun6" Background="#233D57" CornerRadius="7" />
+        <Button Width="108" Height="34" Text="-" Click="RacunOdstej" Background="#2D5961" CornerRadius="7" />
+    </StackPanel>
+    <StackPanel Width="520" Orientation="Horizontal" Background="#102234" CornerRadius="10">
+        <Button Width="108" Height="34" Text="1" Click="Racun1" Background="#233D57" CornerRadius="7" />
+        <Button Width="108" Height="34" Text="2" Click="Racun2" Background="#233D57" CornerRadius="7" />
+        <Button Width="108" Height="34" Text="3" Click="Racun3" Background="#233D57" CornerRadius="7" />
+        <Button Width="108" Height="34" Text="+" Click="RacunSestej" Background="#2D5961" CornerRadius="7" />
+    </StackPanel>
+    <StackPanel Width="520" Orientation="Horizontal" Background="#102234" CornerRadius="10">
+        <Button Width="108" Height="34" Text="Spremeni predznak" Image="icons/operator-sign.png" Click="RacunPredznak"
+                Background="#315971" CornerRadius="7" />
+        <Button Width="108" Height="34" Text="0" Click="Racun0" Background="#233D57" CornerRadius="7" />
+        <Button Width="108" Height="34" Text="Ostanek" Click="RacunOstanek" Background="#2D5961" CornerRadius="7" />
+        <Button Width="108" Height="34" Text="=" Click="RacunRezultat" Background="#24776B" CornerRadius="7" />
+    </StackPanel>
+</Form>

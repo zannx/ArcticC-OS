@@ -1,0 +1,13 @@
+<Form Title="Diagnostika" Width="716" FontSize="24" Background="#142536" Foreground="#F1F8FB" CornerRadius="14"
+      TitleBarBackground="#203F4E" TitleBarForeground="#F1F8FB" ControlBackground="#2B5063"
+      ControlForeground="#F1F8FB" CloseBackground="#873C45">
+    <StackPanel Background="#193B48" CornerRadius="10">
+        <TextBlock Text="Preizkusi jedra" Height="24" FontSize="16" Foreground="#9CDED3" />
+        <StackPanel Orientation="Horizontal" Background="#142E3B" CornerRadius="8">
+            <Button Text="Utripi in pomnilnik" Image="icons/diagnostics.png" ShowImageCaption="true" Click="ZazeniMeritev" Width="278" Height="38" FontSize="16" Background="#286758" CornerRadius="6" />
+            <Button Text="Zemljevid pomnilnika" Image="icons/memory.png" ShowImageCaption="true" Click="ZabeleziPomnilniskiZemljevid" Width="278" Height="38" FontSize="16" Background="#285763" CornerRadius="6" />
+        </StackPanel>
+        <TextBlock Text="Podrobnosti so v serijskem izpisu predogleda." FontSize="16" Foreground="#C3DCE4" />
+        <TextBlock Text="Izvedeni zahtevki: {counter}" Height="32" FontSize="16" Background="#203F4E" CornerRadius="6" />
+    </StackPanel>
+</Form>
