@@ -109,19 +109,7 @@ jobs:
             'https://deb.debian.org/debian/pool/main/e/edk2/ovmf_2022.11-6+deb12u2_all.deb',
             'https://snapshot.debian.org/file/ab2784f53e1112077fab43a5f6be2b5d7a43b18a'
           )
-          $tar = Join-Path $env:SystemRoot 'System32/tar.exe'
-          Push-Location $root
-          try {
-            Write-Host 'Extracting Limine and OVMF'
-            & $tar -xzf limine.tar.gz limine-binary/BOOTX64.EFI
-            if ($LASTEXITCODE) { exit $LASTEXITCODE }
-            & $tar -xf ovmf.deb data.tar.xz
-            if ($LASTEXITCODE) { exit $LASTEXITCODE }
-            & $tar -xf data.tar.xz ./usr/share/OVMF/OVMF_CODE.fd ./usr/share/OVMF/OVMF_VARS.fd
-            if ($LASTEXITCODE) { exit $LASTEXITCODE }
-          } finally {
-            Pop-Location
-          }
+          python -B scripts/Extract-ArcticC-CiFirmware.py $root
 
       - name: Build the release and its isolated test fixture
         run: |
