@@ -60,7 +60,7 @@ try {
     dotnet (Join-Path $cliOutput 'ArcticC.dll') image $PSScriptRoot --format bin --hardware-preview --keyboard sl --gcc $gccPath -o $temporaryImage
     if ($LASTEXITCODE -ne 0) { throw 'ArcticC OS image build failed.' }
     $digest = (Get-FileHash -LiteralPath $temporaryImage -Algorithm SHA256).Hash.ToLowerInvariant()
-    $size = (Get-Item -LiteralPath $temporaryImage).Length.ToString([Globalization.CultureInfo]::InvariantCulture)
+    $size = [IO.FileInfo]::new($temporaryImage).Length.ToString([Globalization.CultureInfo]::InvariantCulture)
     [IO.File]::WriteAllText("$temporaryImage.sha256", "$digest  ArcticC-OS.bin`n")
     [IO.File]::WriteAllText("$temporaryImage.update", "ArcticC-OS-Update-v1`nversion=$version`nsize=$size`nsha256=$digest`n")
     [IO.File]::Move($temporaryImage, $image, $true)
@@ -74,7 +74,7 @@ try {
             Remove-Item -LiteralPath "Env:$name" -ErrorAction SilentlyContinue
         }
     }
-    Remove-Item -LiteralPath $temporaryImage, "$temporaryImage.sha256", "$temporaryImage.update" -ErrorAction SilentlyContinue
+    Remove-Item -LiteralPath $temporaryImage, "$temporaryImage.sha256", "$temporaryImage.update" -Force -ErrorAction SilentlyContinue
 }
 
 Write-Output "Image $image"
