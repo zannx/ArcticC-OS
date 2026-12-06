@@ -13,8 +13,11 @@ permissions:
 
 jobs:
   test:
-    runs-on: ubuntu-24.04
-    timeout-minutes: 20
+    runs-on: windows-2022
+    timeout-minutes: 25
+    defaults:
+      run:
+        shell: pwsh
     outputs:
       commit: ${{ steps.tested.outputs.commit }}
       version: ${{ steps.tested.outputs.version }}
@@ -32,92 +35,129 @@ jobs:
         with:
           global-json-file: toolchain/ArcticC/global.json
 
-      - name: Install build and emulator tools
+      - name: Set up Python
+        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: '3.14'
+
+      - name: Install the TLS fixture dependency
         run: |
-          sudo apt-get update
-          sudo apt-get install -y --no-install-recommends gcc-multilib binutils \
-            gcc-mingw-w64-x86-64 qemu-system-x86 python3-cryptography
+          python -m pip install --only-binary=:all: cryptography==50.0.2
+
+      - name: Set up MinGW for the verified boot build
+        id: msys2
+        uses: msys2/setup-msys2@3c51bf698df1e37b2261f53cb67797b97761185c # v2.34.0
+        with:
+          msystem: UCRT64
+          update: true
+          install: mingw-w64-ucrt-x86_64-gcc
+
+      - name: Select the UCRT64 compiler
+        run: |
+          $bin = Join-Path $env:MSYS2_LOCATION 'ucrt64/bin'
+          $gcc = (Resolve-Path -LiteralPath (Join-Path $bin 'gcc.exe')).Path
+          "ARCTICC_CI_GCC=$gcc" >> $env:GITHUB_ENV
+          $bin >> $env:GITHUB_PATH
+          & $gcc --version
+        env:
+          MSYS2_LOCATION: ${{ steps.msys2.outputs.msys2-location }}
 
       - name: Verify the release version
         run: |
-          version=$(tr -d '\r' < VERSION)
-          if [[ ! $version =~ ^(0|[1-9][0-9]{0,4})\.(0|[1-9][0-9]{0,4})\.(0|[1-9][0-9]{0,4})$ ]]; then
-            echo 'VERSION must contain three canonical decimal components.' >&2
-            exit 1
-          fi
-          if [[ $GITHUB_REF == refs/tags/* && $GITHUB_REF_NAME != "v$version" ]]; then
-            echo 'The release tag must match VERSION.' >&2
-            exit 1
-          fi
+          $version = (Get-Content VERSION -Raw).Trim()
+          if ($version -notmatch '^(0|[1-9][0-9]{0,4})\.(0|[1-9][0-9]{0,4})\.(0|[1-9][0-9]{0,4})$' -or
+              ($version.Split('.') | Where-Object { [int]$_ -gt [ushort]::MaxValue })) {
+            throw 'VERSION must contain three canonical decimal components.'
+          }
+          if ($env:GITHUB_REF -like 'refs/tags/*' -and $env:GITHUB_REF_NAME -cne "v$version") {
+            throw 'The release tag must match VERSION.'
+          }
 
-      - name: Fetch the verified Limine and OVMF fixtures
+      - name: Fetch the pinned QEMU, Limine and OVMF fixtures
         run: |
-          dir=build/release-ci/firmware
-          mkdir -p "$dir"
-          curl --proto '=https' --fail --silent --show-error --location --retry 3 \
-            https://github.com/Limine-Bootloader/Limine/releases/download/v12.11.3/limine-binary.tar.gz \
-            -o "$dir/limine.tar.gz"
-          curl --proto '=https' --fail --silent --show-error --location --retry 3 \
-            https://snapshot.debian.org/file/ab2784f53e1112077fab43a5f6be2b5d7a43b18a \
-            -o "$dir/ovmf.deb"
-          (
-            cd "$dir"
-            sha256sum --check <<'CHECKSUMS'
-          1bd3116e73f58024abd4b288e6045aa5b2b74a3be5326820c7b06a0a9a6d30e6  limine.tar.gz
-          e73d3d1a8799f7f6fc16b73501d913edcdd86237556fbff30693e747e6dc262e  ovmf.deb
-          CHECKSUMS
-            tar -xzf limine.tar.gz limine-binary/BOOTX64.EFI
-            dpkg-deb -x ovmf.deb ovmf
-          )
+          $root = Join-Path $PWD 'build/release-ci/firmware'
+          New-Item -ItemType Directory -Force $root | Out-Null
+          function Get-VerifiedArchive($Url, $Name, $Algorithm, $Hash) {
+            $file = Join-Path $root $Name
+            curl.exe --proto '=https' --fail --silent --show-error --location --retry 3 $Url -o $file
+            if ($LASTEXITCODE -ne 0 -or (Get-FileHash -LiteralPath $file -Algorithm $Algorithm).Hash -ine $Hash) {
+              throw "Archive download or checksum failed: $Name"
+            }
+          }
+          Get-VerifiedArchive https://github.com/Limine-Bootloader/Limine/releases/download/v12.11.3/limine-binary.tar.gz limine.tar.gz SHA256 1bd3116e73f58024abd4b288e6045aa5b2b74a3be5326820c7b06a0a9a6d30e6
+          Get-VerifiedArchive https://snapshot.debian.org/file/ab2784f53e1112077fab43a5f6be2b5d7a43b18a ovmf.deb SHA256 e73d3d1a8799f7f6fc16b73501d913edcdd86237556fbff30693e747e6dc262e
+          Get-VerifiedArchive https://qemu.weilnetz.de/w64/2026/qemu-w64-setup-20260811.exe qemu.exe SHA512 5bcf9eed634e8575a37b74f445af41a2fe4106da512d0c30c368301d4c105037fdfab40a5287367a28a957624cddebbc8c07e16c88ab6634f554cdf3d16bf543
+          $tar = Join-Path $env:SystemRoot 'System32/tar.exe'
+          Push-Location $root
+          try {
+            & $tar -xzf limine.tar.gz limine-binary/BOOTX64.EFI
+            if ($LASTEXITCODE) { exit $LASTEXITCODE }
+            & $tar -xf ovmf.deb data.tar.xz
+            if ($LASTEXITCODE) { exit $LASTEXITCODE }
+            & $tar -xf data.tar.xz ./usr/share/OVMF/OVMF_CODE.fd ./usr/share/OVMF/OVMF_VARS.fd
+            if ($LASTEXITCODE) { exit $LASTEXITCODE }
+            & (Join-Path $env:ProgramFiles '7-Zip/7z.exe') x qemu.exe -oqemu -y
+            if ($LASTEXITCODE) { exit $LASTEXITCODE }
+            if ((Get-FileHash -LiteralPath 'qemu/qemu-system-x86_64.exe' -Algorithm SHA256).Hash -cne '47D57A6072E0BB3BD98F87926EB129EB1736DFE818C67B3B81EF7CE4EDD0B3CD') {
+              throw 'The extracted QEMU executable differs from the verified emulator.'
+            }
+            & ./qemu/qemu-system-x86_64.exe --version
+            if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          } finally {
+            Pop-Location
+          }
 
       - name: Build the release and its isolated test fixture
-        shell: pwsh
         run: |
-          ./build.ps1 -Gcc /usr/bin/gcc -AbTestRelease -OutputDirectory build/release-ci/package
-          /usr/bin/python3 -B scripts/arcticc_uefi_release_fixture.py build/release-ci/tls
+          ./build.ps1 -Gcc $env:ARCTICC_CI_GCC -AbTestRelease -OutputDirectory build/release-ci/package
+          python -B scripts/arcticc_uefi_release_fixture.py build/release-ci/tls
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
-          ./scripts/Build-ArcticC-UefiWatchdogKernel.ps1 -Gcc /usr/bin/gcc -Healthy -Version 0.0.0 -ReleaseFixtureTrust build/release-ci/tls/trust.h -OutputDirectory build/release-ci/active
+          ./scripts/Build-ArcticC-UefiWatchdogKernel.ps1 -Gcc $env:ARCTICC_CI_GCC -Healthy -Version 0.0.0 -ReleaseFixtureTrust build/release-ci/tls/trust.h -OutputDirectory build/release-ci/active
 
       - name: Verify the update on an isolated virtual SATA disk
         run: |
-          root=build/release-ci
-          ovmf="$root/firmware/ovmf/usr/share/OVMF"
-          efi_flags=(-std=c11 -Os -Wall -Wextra -Werror -ffreestanding -fshort-wchar
-            -fno-stack-protector -fno-asynchronous-unwind-tables -mno-red-zone -nostdlib
-            -Wl,--subsystem,10,--entry,efiMain,--image-base,0x100000,--dynamicbase,--enable-reloc-section,--no-insert-timestamp)
-          x86_64-w64-mingw32-gcc "${efi_flags[@]}" -o "$root/BOOTX64.EFI" scripts/ArcticC-UefiAb.c
-          x86_64-w64-mingw32-gcc "${efi_flags[@]}" -o "$root/SLOTB.EFI" scripts/ArcticC-UefiAbWatchdog.c
-          /usr/bin/python3 -B scripts/Test-ArcticC-UefiAb.py \
-            --qemu /usr/bin/qemu-system-x86_64 --ovmf-code "$ovmf/OVMF_CODE.fd" --ovmf-vars "$ovmf/OVMF_VARS.fd" \
-            --loader "$root/firmware/limine-binary/BOOTX64.EFI" --manager "$root/BOOTX64.EFI" \
-            --active "$root/active/SLOTB-HEALTHY.BIN" --active-version 0.0.0 --candidate "$root/package/ArcticC-OS.bin" \
-            --failure "$root/SLOTB.EFI" --hardware-watchdog --release-tls "$root/tls" \
-            --healthy-version "$(tr -d '\r' < VERSION)" --output "$root/proof" --timeout 120
+          $root = 'build/release-ci'
+          $ovmf = "$root/firmware/usr/share/OVMF"
+          $efiFlags = @('-std=c11', '-Os', '-Wall', '-Wextra', '-Werror', '-ffreestanding', '-fshort-wchar',
+            '-fno-stack-protector', '-fno-asynchronous-unwind-tables', '-mno-red-zone', '-nostdlib',
+            '-Wl,--subsystem,10,--entry,efiMain,--image-base,0x100000,--dynamicbase,--enable-reloc-section,--no-insert-timestamp')
+          & $env:ARCTICC_CI_GCC @efiFlags -o "$root/BOOTX64.EFI" scripts/ArcticC-UefiAb.c
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          & $env:ARCTICC_CI_GCC @efiFlags -o "$root/SLOTB.EFI" scripts/ArcticC-UefiAbWatchdog.c
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          python -B scripts/Test-ArcticC-UefiAb.py `
+            --qemu "$root/firmware/qemu/qemu-system-x86_64.exe" --ovmf-code "$ovmf/OVMF_CODE.fd" --ovmf-vars "$ovmf/OVMF_VARS.fd" `
+            --loader "$root/firmware/limine-binary/BOOTX64.EFI" --manager "$root/BOOTX64.EFI" `
+            --active "$root/active/SLOTB-HEALTHY.BIN" --active-version 0.0.0 --candidate "$root/package/ArcticC-OS.bin" `
+            --failure "$root/SLOTB.EFI" --hardware-watchdog --release-tls "$root/tls" `
+            --healthy-version (Get-Content VERSION -Raw).Trim() --output "$root/proof" --timeout 120
 
       - name: Verify persistent project files on an isolated virtual SATA disk
         run: |
-          root=build/release-ci
-          ovmf="$root/firmware/ovmf/usr/share/OVMF"
-          /usr/bin/python3 -B scripts/Build-ArcticC-UefiVirtualMedia.py --project-disk \
-            --kernel "$root/package/ArcticC-OS.bin" --loader "$root/firmware/limine-binary/BOOTX64.EFI" \
+          $root = 'build/release-ci'
+          $ovmf = "$root/firmware/usr/share/OVMF"
+          python -B scripts/Build-ArcticC-UefiVirtualMedia.py --project-disk `
+            --kernel "$root/package/ArcticC-OS.bin" --loader "$root/firmware/limine-binary/BOOTX64.EFI" `
             --output "$root/project-media"
-          /usr/bin/python3 -B scripts/Test-ArcticC-ProjectDisk.py \
-            --qemu /usr/bin/qemu-system-x86_64 --ovmf-code "$ovmf/OVMF_CODE.fd" --ovmf-vars "$ovmf/OVMF_VARS.fd" \
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          python -B scripts/Test-ArcticC-ProjectDisk.py `
+            --qemu "$root/firmware/qemu/qemu-system-x86_64.exe" --ovmf-code "$ovmf/OVMF_CODE.fd" --ovmf-vars "$ovmf/OVMF_VARS.fd" `
             --disk "$root/project-media/arcticc-project.raw" --output "$root/project-proof" --timeout 120
 
       - name: Record the exact tested artifact
         id: tested
         run: |
-          cd build/release-ci/package
-          sha256sum --check ArcticC-OS.bin.sha256
-          read -r sha256 _ < ArcticC-OS.bin.sha256
-          grep -Fq "SHA-256 $sha256." ../proof/proof.txt
-          {
-            printf 'commit=%s\n' "$(git rev-parse HEAD)"
-            printf 'version=%s\n' "$(git show HEAD:VERSION | tr -d '\r')"
-            printf 'sha256=%s\n' "$sha256"
-            printf 'asset=arcticc-tested-%s-%s\n' "$GITHUB_RUN_ID" "$GITHUB_RUN_ATTEMPT"
-          } >> "$GITHUB_OUTPUT"
+          $root = 'build/release-ci'
+          $sha256 = (Get-FileHash "$root/package/ArcticC-OS.bin" -Algorithm SHA256).Hash.ToLowerInvariant()
+          if ((Get-Content "$root/package/ArcticC-OS.bin.sha256" -Raw) -cne "$sha256  ArcticC-OS.bin`n" -or
+              -not (Select-String -LiteralPath "$root/proof/proof.txt" -SimpleMatch "SHA-256 $sha256." -Quiet)) {
+            throw 'Release image does not match the recorded QEMU test.'
+          }
+          $commit = git rev-parse HEAD
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          $version = git show HEAD:VERSION
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          @("commit=$commit", "version=$version", "sha256=$sha256", "asset=arcticc-tested-$env:GITHUB_RUN_ID-$env:GITHUB_RUN_ATTEMPT") >> $env:GITHUB_OUTPUT
 
       - name: Keep the tested release assets
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
