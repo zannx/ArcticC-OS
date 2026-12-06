@@ -16,11 +16,17 @@ Set-Location ArcticC-OS
 
 Uporabite `./build.ps1 -Gcc C:\msys64\mingw32\bin\gcc.exe`, če GCC za x86 v Windows ni na `PATH`. Na Ubuntu 24.04 namestite paketa `gcc-multilib` in `binutils`.
 
-Gradnja ustvari sliko Multiboot `build/ArcticC-OS.bin` za zagonski nalagalnik, kot je Limine, in njeno kontrolno vsoto `build/ArcticC-OS.bin.sha256`. Potek **Build ArcticC OS** v GitHub Actions obe datoteki shrani v artefakt `ArcticC-OS`.
+Gradnja ustvari sliko Multiboot `build/ArcticC-OS.bin` za zagonski nalagalnik, kot je Limine, ter datoteki SHA-256 in `ArcticC-OS.update`. Potek **Build ArcticC OS** v GitHub Actions shrani vse tri datoteke v artefakt `ArcticC-OS`.
 
 Izvorna koda sistema in grafični elementi so v mapah `src` in `ui`. `os-tests.json` opisuje scenarije za referenčni emulator z začasnim diskom ArcticFS.
 
 Zagon razvojne slike z navideznega SATA diska je bil preverjen v QEMU s SeaBIOS in 32 MiB RAM-a. Zaznava notranjega diska AHCI in branje prvega sektorja sta bila preverjena tudi na fizičnem računalniku. Preizkus namestitve in zagona z notranjega diska prek UEFI je še odprt.
+
+## Posodobitve
+
+Po vzpostavitvi omrežne povezave v Terminalu uporabite `update check` za primerjavo nameščene različice z [izdajo na GitHubu](https://github.com/zannx/ArcticC-OS/releases/latest). Ukaz `update download` prenese sliko in preveri njeno velikost ter SHA-256. `update status` pokaže stanje, `update discard` pa sprosti zasedeni pomnilnik.
+
+Prenesena slika je shranjena v RAM-u do ponovnega zagona. Trajni zapis in aktiviranje posodobitve na notranjem disku še nista podprta.
 
 ## Licenca
 

@@ -44,4 +44,5 @@ jobs:
           path: |
             build/ArcticC-OS.bin
             build/ArcticC-OS.bin.sha256
+            build/ArcticC-OS.update
           if-no-files-found: error

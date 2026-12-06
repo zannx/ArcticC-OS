@@ -5,6 +5,11 @@ param(
 )
 
 $ErrorActionPreference = 'Stop'
+$version = (Get-Content -LiteralPath (Join-Path $PSScriptRoot 'VERSION') -Raw).Trim()
+if ($version -cnotmatch '^(0|[1-9][0-9]{0,4})(\.(0|[1-9][0-9]{0,4})){2}$' -or
+    ($version.Split('.') | Where-Object { [int]$_ -gt [ushort]::MaxValue })) {
+    throw 'VERSION must contain three canonical decimal version components.'
+}
 $toolchainRelative = 'toolchain/ArcticC'
 $toolchain = Join-Path $PSScriptRoot $toolchainRelative
 $pin = git -C $PSScriptRoot ls-files --stage -- $toolchainRelative
@@ -29,6 +34,7 @@ $gccPath = (Get-Command -Name $Gcc -CommandType Application).Source
 $output = $ExecutionContext.SessionState.Path.GetUnresolvedProviderPathFromPSPath($OutputDirectory)
 $cliOutput = Join-Path $output 'toolchain'
 $image = Join-Path $output 'ArcticC-OS.bin'
+$manifest = Join-Path $output 'ArcticC-OS.update'
 $temporaryImage = Join-Path $output ('.arcticc-os-' + [Guid]::NewGuid().ToString('N') + '.bin')
 New-Item -ItemType Directory -Force -Path $cliOutput | Out-Null
 
@@ -40,26 +46,35 @@ try {
     Pop-Location
 }
 
-$tlsOverrides = @{}
-foreach ($name in 'ARCTICC_HTTPS_LOCAL_TRUST', 'ARCTICC_HTTPS_TEST_TRUST') {
+$environmentOverrides = @{}
+$environmentNames = 'ARCTICC_HTTPS_LOCAL_TRUST', 'ARCTICC_HTTPS_TEST_TRUST', 'ARCTICC_UPDATE_VERSION'
+foreach ($name in $environmentNames) {
     $item = Get-Item -LiteralPath "Env:$name" -ErrorAction SilentlyContinue
     if ($null -ne $item) {
-        $tlsOverrides[$name] = $item.Value
+        $environmentOverrides[$name] = $item.Value
         Remove-Item -LiteralPath "Env:$name"
     }
 }
 try {
+    $env:ARCTICC_UPDATE_VERSION = $version
     dotnet (Join-Path $cliOutput 'ArcticC.dll') image $PSScriptRoot --format bin --hardware-preview --keyboard sl --gcc $gccPath -o $temporaryImage
     if ($LASTEXITCODE -ne 0) { throw 'ArcticC OS image build failed.' }
     $digest = (Get-FileHash -LiteralPath $temporaryImage -Algorithm SHA256).Hash.ToLowerInvariant()
+    $size = (Get-Item -LiteralPath $temporaryImage).Length.ToString([Globalization.CultureInfo]::InvariantCulture)
     [IO.File]::WriteAllText("$temporaryImage.sha256", "$digest  ArcticC-OS.bin`n")
+    [IO.File]::WriteAllText("$temporaryImage.update", "ArcticC-OS-Update-v1`nversion=$version`nsize=$size`nsha256=$digest`n")
     [IO.File]::Move($temporaryImage, $image, $true)
     [IO.File]::Move("$temporaryImage.sha256", "$image.sha256", $true)
+    [IO.File]::Move("$temporaryImage.update", $manifest, $true)
 } finally {
-    foreach ($name in $tlsOverrides.Keys) {
-        Set-Item -LiteralPath "Env:$name" -Value $tlsOverrides[$name]
+    foreach ($name in $environmentNames) {
+        if ($environmentOverrides.ContainsKey($name)) {
+            Set-Item -LiteralPath "Env:$name" -Value $environmentOverrides[$name]
+        } else {
+            Remove-Item -LiteralPath "Env:$name" -ErrorAction SilentlyContinue
+        }
     }
-    Remove-Item -LiteralPath $temporaryImage, "$temporaryImage.sha256" -ErrorAction SilentlyContinue
+    Remove-Item -LiteralPath $temporaryImage, "$temporaryImage.sha256", "$temporaryImage.update" -ErrorAction SilentlyContinue
 }
 
 Write-Output "Image $image"
