@@ -42,7 +42,10 @@ jobs:
 
       - name: Install the TLS fixture dependency
         run: |
-          python -m pip install --only-binary=:all: cryptography==50.0.2
+          $python = (Resolve-Path -LiteralPath (Join-Path $env:pythonLocation 'python.exe')).Path
+          & $python -m pip install --only-binary=:all: cryptography==50.0.2
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          "ARCTICC_CI_PYTHON=$python" >> $env:GITHUB_ENV
 
       - name: Set up MinGW for the verified boot build
         id: msys2
@@ -109,12 +112,12 @@ jobs:
             'https://deb.debian.org/debian/pool/main/e/edk2/ovmf_2022.11-6+deb12u2_all.deb',
             'https://snapshot.debian.org/file/ab2784f53e1112077fab43a5f6be2b5d7a43b18a'
           )
-          python -B scripts/Extract-ArcticC-CiFirmware.py $root
+          & $env:ARCTICC_CI_PYTHON -B scripts/Extract-ArcticC-CiFirmware.py $root
 
       - name: Build the release and its isolated test fixture
         run: |
           ./build.ps1 -Gcc $env:ARCTICC_CI_GCC -AbTestRelease -OutputDirectory build/release-ci/package
-          python -B scripts/arcticc_uefi_release_fixture.py build/release-ci/tls
+          & $env:ARCTICC_CI_PYTHON -B scripts/arcticc_uefi_release_fixture.py build/release-ci/tls
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
           ./scripts/Build-ArcticC-UefiWatchdogKernel.ps1 -Gcc $env:ARCTICC_CI_GCC -Healthy -Version 0.0.0 -ReleaseFixtureTrust build/release-ci/tls/trust.h -OutputDirectory build/release-ci/active
 
@@ -129,7 +132,7 @@ jobs:
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
           & $env:ARCTICC_CI_GCC @efiFlags -o "$root/SLOTB.EFI" scripts/ArcticC-UefiAbWatchdog.c
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
-          python -B scripts/Test-ArcticC-UefiAb.py `
+          & $env:ARCTICC_CI_PYTHON -B scripts/Test-ArcticC-UefiAb.py `
             --qemu $env:ARCTICC_CI_QEMU --ovmf-code "$ovmf/OVMF_CODE.fd" --ovmf-vars "$ovmf/OVMF_VARS.fd" `
             --loader "$root/firmware/limine-binary/BOOTX64.EFI" --manager "$root/BOOTX64.EFI" `
             --active "$root/active/SLOTB-HEALTHY.BIN" --active-version 0.0.0 --candidate "$root/package/ArcticC-OS.bin" `
@@ -140,11 +143,11 @@ jobs:
         run: |
           $root = 'build/release-ci'
           $ovmf = "$root/firmware/usr/share/OVMF"
-          python -B scripts/Build-ArcticC-UefiVirtualMedia.py --project-disk `
+          & $env:ARCTICC_CI_PYTHON -B scripts/Build-ArcticC-UefiVirtualMedia.py --project-disk `
             --kernel "$root/package/ArcticC-OS.bin" --loader "$root/firmware/limine-binary/BOOTX64.EFI" `
             --output "$root/project-media"
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
-          python -B scripts/Test-ArcticC-ProjectDisk.py `
+          & $env:ARCTICC_CI_PYTHON -B scripts/Test-ArcticC-ProjectDisk.py `
             --qemu $env:ARCTICC_CI_QEMU --ovmf-code "$ovmf/OVMF_CODE.fd" --ovmf-vars "$ovmf/OVMF_VARS.fd" `
             --disk "$root/project-media/arcticc-project.raw" --output "$root/project-proof" --timeout 120
 
