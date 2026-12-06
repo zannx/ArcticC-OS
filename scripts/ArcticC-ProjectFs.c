@@ -60,6 +60,7 @@ static size_t project_length(const char *text)
 static FATFS projectVolume;
 static int projectMounted;
 static LBA_t projectSectorCount;
+enum { ProjectSectorAttempts = 3 };
 
 DSTATUS disk_status(BYTE volume)
 {
@@ -77,15 +78,22 @@ DRESULT disk_read(BYTE volume, BYTE *buffer, LBA_t sector, UINT count)
 {
     if (disk_status(volume))
         return RES_NOTRDY;
-    return arcticc_project_read(sector, buffer, count) ? RES_OK : RES_ERROR;
+    for (unsigned attempt = 0; attempt < ProjectSectorAttempts; ++attempt)
+        if (arcticc_project_read(sector, buffer, count))
+            return RES_OK;
+    return RES_ERROR;
 }
 
 DRESULT disk_write(BYTE volume, const BYTE *buffer, LBA_t sector, UINT count)
 {
     if (disk_status(volume))
         return RES_NOTRDY;
-    /* The AHCI provider flushes and verifies each completed write. */
-    return arcticc_project_write(sector, buffer, count) ? RES_OK : RES_ERROR;
+    /* Reissue only the same bytes to the same validated sectors. The provider
+       flushes and reads them back before acknowledging the write. */
+    for (unsigned attempt = 0; attempt < ProjectSectorAttempts; ++attempt)
+        if (arcticc_project_write(sector, buffer, count))
+            return RES_OK;
+    return RES_ERROR;
 }
 
 DRESULT disk_ioctl(BYTE volume, BYTE command, void *value)

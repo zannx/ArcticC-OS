@@ -99,7 +99,7 @@ static int project_disk_command(const ProjectDisk *disk, unsigned command, unsig
 
     ar9565_platform_native_fence(0);
     ahci_write(port, AhciCi, 1);
-    if (!ahci_wait_clear(port, AhciCi, 1))
+    if (!ahci_wait_clear(port, AhciCi, 1) || !ahci_wait_clear(port, AhciTfd, AhciTfdBusy))
         return 0;
     ar9565_platform_native_fence(0);
     return !(ahci_read(port, AhciIs) & AhciPortErrors) && !(ahci_read(port, AhciTfd) & (AhciTfdBusy | 1)) &&

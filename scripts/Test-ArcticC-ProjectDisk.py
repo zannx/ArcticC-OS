@@ -2,6 +2,7 @@
 
 import argparse
 import hashlib
+import os
 from pathlib import Path
 import re
 import runpy
@@ -70,6 +71,13 @@ def verify_project_layout(path):
         entry = rows[128:256]
         stream.seek(PROJECT_START)
         boot = stream.read(SECTOR)
+        reserved = unpack_from("<H", boot, 14)[0]
+        fat_bytes = unpack_from("<I", boot, 36)[0] * SECTOR
+        if boot[16] != 2 or not 0 < 2 * fat_bytes < PROJECT_END - PROJECT_START - reserved * SECTOR:
+            raise ValueError("The project disk does not have two bounded FAT32 copies.")
+        stream.seek(PROJECT_START + reserved * SECTOR)
+        if stream.read(fat_bytes) != stream.read(fat_bytes):
+            raise ValueError("The two project FAT32 copies differ.")
         stream.seek(PROJECT_MARKER)
         marker = stream.read(SECTOR)
 
@@ -142,12 +150,21 @@ def require_project_text(guest, path, text):
         raise RuntimeError(f"Wrong project file content for {path!r}: {lines!r}.")
 
 
+def require_project_write(guest, command):
+    lines = guest.terminal(command)
+    if "Project file operation complete." not in lines:
+        raise RuntimeError(f"Project command failed: {command!r}: {lines!r}.")
+
+
 def run(options):
     verify_project_layout(options.disk)
     case = options.output.resolve()
     case.mkdir(exist_ok=False)
     disk = case / "arcticc-project.raw"
     shutil.copyfile(options.disk, disk)
+    # Flush the newly copied image before timing any guest SATA writes.
+    with disk.open("r+b") as stream:
+        os.fsync(stream.fileno())
     before = disk_hashes(disk)
     args = arguments(options, case, disk)
     QEMU["json_log"](case / "qemu-arguments.json", args)
@@ -169,9 +186,9 @@ def run(options):
             trace = guest.wait_serial(b"GUI ready\n", 0, timeout=options.timeout)
             open_terminal(guest, trace)
             for directory in ("src", ".git"):
-                guest.terminal(f"project mkdir {directory}")
+                require_project_write(guest, f"project mkdir {directory}")
             for path, data in files.items():
-                guest.terminal(f"project write {path} {data}")
+                require_project_write(guest, f"project write {path} {data}")
                 require_project_text(guest, path, data)
 
             offset = len(guest.read_serial())
@@ -181,7 +198,7 @@ def run(options):
             open_terminal(guest, trace)
             for path, data in files.items():
                 require_project_text(guest, path, data)
-            guest.terminal(f"project write src/main.txt revised{token}")
+            require_project_write(guest, f"project write src/main.txt revised{token}")
             require_project_text(guest, "src/main.txt", f"revised{token}")
         except Exception:
             if process.poll() is None:
