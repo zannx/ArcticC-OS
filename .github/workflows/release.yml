@@ -50,13 +50,22 @@ jobs:
         with:
           msystem: UCRT64
           update: true
-          install: mingw-w64-ucrt-x86_64-gcc
+          install: >-
+            mingw-w64-ucrt-x86_64-gcc
+            mingw-w64-ucrt-x86_64-qemu=11.1.4-1
 
-      - name: Select the UCRT64 compiler
+      - name: Verify the installed MSYS2 QEMU version
+        shell: msys2 {0}
+        run: |
+          pacman -Q mingw-w64-ucrt-x86_64-qemu | grep -Fx 'mingw-w64-ucrt-x86_64-qemu 11.1.4-1'
+
+      - name: Select the UCRT64 compiler and emulator
         run: |
           $bin = Join-Path $env:MSYS2_LOCATION 'ucrt64/bin'
           $gcc = (Resolve-Path -LiteralPath (Join-Path $bin 'gcc.exe')).Path
+          $qemu = (Resolve-Path -LiteralPath (Join-Path $bin 'qemu-system-x86_64.exe')).Path
           "ARCTICC_CI_GCC=$gcc" >> $env:GITHUB_ENV
+          "ARCTICC_CI_QEMU=$qemu" >> $env:GITHUB_ENV
           $bin >> $env:GITHUB_PATH
           & $gcc --version
         env:
@@ -73,7 +82,7 @@ jobs:
             throw 'The release tag must match VERSION.'
           }
 
-      - name: Fetch the pinned QEMU, Limine and OVMF fixtures
+      - name: Fetch the pinned Limine and OVMF fixtures
         timeout-minutes: 12
         run: |
           $root = Join-Path $PWD 'build/release-ci/firmware'
@@ -100,8 +109,6 @@ jobs:
             'https://deb.debian.org/debian/pool/main/e/edk2/ovmf_2022.11-6+deb12u2_all.deb',
             'https://snapshot.debian.org/file/ab2784f53e1112077fab43a5f6be2b5d7a43b18a'
           )
-          Get-VerifiedArchive qemu.exe SHA512 5bcf9eed634e8575a37b74f445af41a2fe4106da512d0c30c368301d4c105037fdfab40a5287367a28a957624cddebbc8c07e16c88ab6634f554cdf3d16bf543 360 `
-            'https://qemu.weilnetz.de/w64/2026/qemu-w64-setup-20260811.exe'
           $tar = Join-Path $env:SystemRoot 'System32/tar.exe'
           Push-Location $root
           try {
@@ -111,15 +118,6 @@ jobs:
             & $tar -xf ovmf.deb data.tar.xz
             if ($LASTEXITCODE) { exit $LASTEXITCODE }
             & $tar -xf data.tar.xz ./usr/share/OVMF/OVMF_CODE.fd ./usr/share/OVMF/OVMF_VARS.fd
-            if ($LASTEXITCODE) { exit $LASTEXITCODE }
-            Write-Host 'Extracting the verified QEMU installer'
-            & (Join-Path $env:ProgramFiles '7-Zip/7z.exe') x qemu.exe -oqemu -y
-            if ($LASTEXITCODE) { exit $LASTEXITCODE }
-            Write-Host 'Verifying the extracted QEMU executable'
-            if ((Get-FileHash -LiteralPath 'qemu/qemu-system-x86_64.exe' -Algorithm SHA256).Hash -cne '47D57A6072E0BB3BD98F87926EB129EB1736DFE818C67B3B81EF7CE4EDD0B3CD') {
-              throw 'The extracted QEMU executable differs from the verified emulator.'
-            }
-            & ./qemu/qemu-system-x86_64.exe --version
             if ($LASTEXITCODE) { exit $LASTEXITCODE }
           } finally {
             Pop-Location
@@ -144,7 +142,7 @@ jobs:
           & $env:ARCTICC_CI_GCC @efiFlags -o "$root/SLOTB.EFI" scripts/ArcticC-UefiAbWatchdog.c
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
           python -B scripts/Test-ArcticC-UefiAb.py `
-            --qemu "$root/firmware/qemu/qemu-system-x86_64.exe" --ovmf-code "$ovmf/OVMF_CODE.fd" --ovmf-vars "$ovmf/OVMF_VARS.fd" `
+            --qemu $env:ARCTICC_CI_QEMU --ovmf-code "$ovmf/OVMF_CODE.fd" --ovmf-vars "$ovmf/OVMF_VARS.fd" `
             --loader "$root/firmware/limine-binary/BOOTX64.EFI" --manager "$root/BOOTX64.EFI" `
             --active "$root/active/SLOTB-HEALTHY.BIN" --active-version 0.0.0 --candidate "$root/package/ArcticC-OS.bin" `
             --failure "$root/SLOTB.EFI" --hardware-watchdog --release-tls "$root/tls" `
@@ -159,7 +157,7 @@ jobs:
             --output "$root/project-media"
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
           python -B scripts/Test-ArcticC-ProjectDisk.py `
-            --qemu "$root/firmware/qemu/qemu-system-x86_64.exe" --ovmf-code "$ovmf/OVMF_CODE.fd" --ovmf-vars "$ovmf/OVMF_VARS.fd" `
+            --qemu $env:ARCTICC_CI_QEMU --ovmf-code "$ovmf/OVMF_CODE.fd" --ovmf-vars "$ovmf/OVMF_VARS.fd" `
             --disk "$root/project-media/arcticc-project.raw" --output "$root/project-proof" --timeout 120
 
       - name: Record the exact tested artifact
