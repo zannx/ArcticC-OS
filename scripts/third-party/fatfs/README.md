@@ -1,0 +1,1 @@
+FatFs R0.16 w/patch 2 by ChaN is vendored from [Zephyr's FatFs mirror at 4f60a12](https://github.com/zephyrproject-rtos/fatfs/tree/4f60a12c58c3de4246857ad87c40239ecd93349b). The license is in each upstream source and header. The configuration enables UTF-8 long filenames on a single writable FAT volume with 512-byte sectors.

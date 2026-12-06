@@ -1,7 +1,8 @@
 #Requires -Version 7.0
 param(
     [string] $Gcc = 'gcc',
-    [string] $OutputDirectory = (Join-Path $PSScriptRoot 'build')
+    [string] $OutputDirectory = (Join-Path $PSScriptRoot 'build'),
+    [switch] $AbTestRelease
 )
 
 $ErrorActionPreference = 'Stop'
@@ -36,14 +37,16 @@ $cliOutput = Join-Path $output 'toolchain'
 $image = Join-Path $output 'ArcticC-OS.bin'
 $manifest = Join-Path $output 'ArcticC-OS.update'
 $temporaryImage = Join-Path $output ('.arcticc-os-' + [Guid]::NewGuid().ToString('N') + '.bin')
-New-Item -ItemType Directory -Force -Path $cliOutput | Out-Null
+New-Item -ItemType Directory -Force -Path $output | Out-Null
 
-Push-Location -LiteralPath $toolchain
-try {
-    dotnet build (Join-Path $toolchain 'ArcticC/ArcticC.csproj') --configuration Release --output $cliOutput --nologo
-    if ($LASTEXITCODE -ne 0) { throw 'ArcticC compiler build failed.' }
-} finally {
-    Pop-Location
+if (!$AbTestRelease) {
+    Push-Location -LiteralPath $toolchain
+    try {
+        dotnet build (Join-Path $toolchain 'ArcticC/ArcticC.csproj') --configuration Release --output $cliOutput --nologo
+        if ($LASTEXITCODE -ne 0) { throw 'ArcticC compiler build failed.' }
+    } finally {
+        Pop-Location
+    }
 }
 
 $environmentOverrides = @{}
@@ -57,8 +60,14 @@ foreach ($name in $environmentNames) {
 }
 try {
     $env:ARCTICC_UPDATE_VERSION = $version
-    dotnet (Join-Path $cliOutput 'ArcticC.dll') image $PSScriptRoot --format bin --hardware-preview --keyboard sl --gcc $gccPath -o $temporaryImage
-    if ($LASTEXITCODE -ne 0) { throw 'ArcticC OS image build failed.' }
+    if ($AbTestRelease) {
+        $abOutput = Join-Path $output ('.ab-kernel-' + [Guid]::NewGuid().ToString('N'))
+        & (Join-Path $PSScriptRoot 'scripts/Build-ArcticC-UefiWatchdogKernel.ps1') -Gcc $gccPath -Healthy -Version $version -OutputDirectory $abOutput
+        [IO.File]::Move((Join-Path $abOutput 'SLOTB-HEALTHY.BIN'), $temporaryImage)
+    } else {
+        dotnet (Join-Path $cliOutput 'ArcticC.dll') image $PSScriptRoot --format bin --hardware-preview --keyboard sl --gcc $gccPath -o $temporaryImage
+        if ($LASTEXITCODE -ne 0) { throw 'ArcticC OS image build failed.' }
+    }
     $digest = (Get-FileHash -LiteralPath $temporaryImage -Algorithm SHA256).Hash.ToLowerInvariant()
     $size = [IO.FileInfo]::new($temporaryImage).Length.ToString([Globalization.CultureInfo]::InvariantCulture)
     [IO.File]::WriteAllText("$temporaryImage.sha256", "$digest  ArcticC-OS.bin`n")
