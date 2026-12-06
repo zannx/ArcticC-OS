@@ -1,0 +1,32 @@
+name: Apply a bounded ArcticC OS text change
+
+on:
+  workflow_dispatch:
+    inputs:
+      field:
+        description: Allowlisted UI field
+        required: true
+        type: string
+      before:
+        description: Exact existing UI text
+        required: true
+        type: string
+      after:
+        description: Replacement UI text
+        required: true
+        type: string
+
+permissions:
+  contents: read
+
+jobs:
+  verify-and-release:
+    if: github.repository == 'zannx/ArcticC-OS' && github.ref == 'refs/heads/main'
+    uses: ./.github/workflows/release.yml
+    permissions:
+      contents: write
+    with:
+      maintenance: true
+      field: ${{ inputs.field }}
+      before: ${{ inputs.before }}
+      after: ${{ inputs.after }}
