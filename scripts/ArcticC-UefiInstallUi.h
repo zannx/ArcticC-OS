@@ -66,6 +66,10 @@ static void uiShowTarget(EfiSystemTable *system, const Target *target, unsigned 
     uiByteLine(system, "      Logicni sektor: ", target->blockSize);
     uiByteLine(system, "      Nacrtovana particija EFI FAT32: ",
                (uint64_t)(physicalEspLastLba - physicalEspFirstLba + 1) * target->blockSize);
+#if defined(ARCTICC_AB_INSTALL)
+    uiByteLine(system, "      Rezerviran prostor za watchdog in posodobitve: ",
+               (ArcticcInstalledAbReleaseLast - ArcticcInstalledAbReleaseLba + 3u) * target->blockSize);
+#endif
 #if defined(ARCTICC_PROJECT_INSTALL)
     uiByteLine(system, "      Nacrtovan prostor za projekt FAT32: ",
                (uint64_t)projectSectorCount * target->blockSize);
@@ -150,6 +154,13 @@ static const Target *reviewAndConfirm(EfiSystemTable *system, const Target targe
 
     /* A failed or truncated inventory must never lead to a destructive choice. */
     int canInstall = inventoryComplete && count && count <= 9;
+#if defined(ARCTICC_AB_TRIAL_INSTALL)
+    report(system, 0, "Preizkus A/B za notranji disk ST1000LM024 HN-M101MBB (1 TB).\r\n");
+    if (!trialHardwareAvailable()) {
+        report(system, 0, "Podprti Intel watchdog ni zaznan. Namestitev ni na voljo.\r\n");
+        canInstall = 0;
+    }
+#endif
     if (canInstall)
         report(system, 0, "\r\n[Enter] Nazaj   [N] Izberi disk za namestitev\r\n");
     else
@@ -176,6 +187,9 @@ static const Target *reviewAndConfirm(EfiSystemTable *system, const Target targe
     report(system, 0, "\r\nIzbrani disk za namestitev\r\n");
     uiShowTarget(system, target, number);
     report(system, 0, "Namestitev izbrise obstojece particije na tem disku.\r\n");
+#if defined(ARCTICC_AB_TRIAL_INSTALL)
+    report(system, 0, "Prvi zagon brez USB-ja preizkusi B, ki namenoma zamrzne. Watchdog naj zazene A.\r\n");
+#endif
     char confirmation[] = "IZBRISI 1";
     confirmation[8] = choice[0];
     uiTextLine(system, "Za potrditev vpisi in pritisni Enter: ", confirmation);

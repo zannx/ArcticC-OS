@@ -103,12 +103,20 @@ class Guest:
         for down in (True, False):
             self.input([{"type": "btn", "data": {"button": "left", "down": down}}])
 
+    def enter_command(self, command):
+        keys = {" ": "spc", "\n": "ret", "y": "z", "z": "y", "/": "7"}
+        def event(code, down):
+            return {"type": "key", "data": {"key": {"type": "qcode", "data": code}, "down": down}}
+        for character in command + "\n":
+            code = keys.get(character, character)
+            stroke = [event(code, True), event(code, False)]
+            if character == "/":
+                stroke = [event("shift", True), *stroke, event("shift", False)]
+            self.input(stroke)
+
     def terminal(self, command, timeout=15):
         offset = len(self.read_serial())
-        keys = {" ": "spc", "\n": "ret", "y": "z", "z": "y"}
-        for character in command + "\n":
-            key = {"type": "qcode", "data": keys.get(character, character)}
-            self.input([{"type": "key", "data": {"key": key, "down": down}} for down in (True, False)])
+        self.enter_command(command)
         trace = self.wait_serial(b"GUI terminal command complete\n", offset, timeout=timeout)
         trace = re.sub(rb"\x1e[MPRKQU]", b"", trace).decode("utf-8", errors="replace").splitlines()
         if f"GUI terminal command: {command}" not in trace:

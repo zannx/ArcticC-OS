@@ -5,6 +5,8 @@ param(
     [string] $Gcc,
     [string] $OutputDirectory = (Join-Path $PSScriptRoot '../build/uefi-ab-hardware'),
     [switch] $Healthy,
+    [ValidateRange(1, 120)]
+    [int] $HangAfterDesktopSeconds,
     [string] $Version,
     [string] $ReleaseFixtureTrust,
     [string] $GitHubTestReleaseVersion
@@ -12,6 +14,9 @@ param(
 
 $ErrorActionPreference = 'Stop'
 $repo = (Resolve-Path (Join-Path $PSScriptRoot '..')).Path
+if ($HangAfterDesktopSeconds -and !$Healthy) {
+    throw 'The post-desktop hang fixture requires a healthy A/B test kernel.'
+}
 if (!$Version) { $Version = (Get-Content -LiteralPath (Join-Path $repo 'VERSION') -Raw).Trim() }
 if ($ReleaseFixtureTrust) {
     if (!$Healthy) { throw 'A release fixture requires a healthy A/B kernel.' }
@@ -63,9 +68,33 @@ if ($Healthy) {
     if ($LASTEXITCODE -ne 0) { throw 'Could not unpack the pinned compiler source.' }
 
     $healthSource = [IO.File]::ReadAllText((Join-Path $PSScriptRoot 'ArcticC-UefiAbKernelHealth.c'))
+    $tcoSupport = [IO.File]::ReadAllText((Join-Path $PSScriptRoot 'ArcticC-UefiAbTco.h'))
+    $abLayout = [IO.File]::ReadAllText((Join-Path $PSScriptRoot 'ArcticC-UefiInstalledAb.h'))
+    $testFault = if ($HangAfterDesktopSeconds) { "#define ARCTICC_AB_DESKTOP_HANG_TICKS $($HangAfterDesktopSeconds * 100)u" } else { '' }
+    $tcoMmioCheck = 'static int ab_tco_mmio_valid(unsigned address, unsigned bytes);' + "`n" +
+        '#define ARCTICC_TCO_MMIO_VALID(address, size) ab_tco_mmio_valid((address), (size))'
     $projectAhci = [IO.File]::ReadAllText((Join-Path $PSScriptRoot 'ArcticC-ProjectAhci.c'))
     $ahciSource = Join-Path $compilerSource 'ArcticC/Compiler/FreestandingAhci.c'
-    [IO.File]::AppendAllText($ahciSource, "`n$healthSource`n$projectAhci")
+    [IO.File]::AppendAllText($ahciSource, "`n$tcoMmioCheck`n$tcoSupport`n$abLayout`n$testFault`n$projectAhci`n$healthSource")
+    $bootSource = Join-Path $compilerSource 'ArcticC/Compiler/FreestandingMultiboot2.c'
+    Edit-FixtureSource $bootSource 'unsigned bootMultiboot2Present __asm__("boot_multiboot2_present");' @(
+        'unsigned arcticcAbBootSlot __asm__("arcticc_ab_boot_slot");'
+    )
+    Edit-FixtureSource $bootSource '    bootMultiboot2Present = 1;' @(
+        '    const unsigned command = boot_mb2_u32(output->information + 16);',
+        '    static const unsigned char abPrefix[] = "arcticc.ab=";',
+        '    arcticcAbBootSlot = 0;',
+        '    if (command >= address && command <= address + total - sizeof(abPrefix) - 1)',
+        '    {',
+        '        const unsigned char *argument = block + (command - address);',
+        '        unsigned length = 0;',
+        '        while (length + 1 < sizeof(abPrefix) && argument[length] == abPrefix[length])',
+        '            ++length;',
+        '        if (length + 1 == sizeof(abPrefix) && (argument[length] == ''A'' || argument[length] == ''B'') &&',
+        '            !argument[length + 1])',
+        '            arcticcAbBootSlot = argument[length];',
+        '    }'
+    ) -Placement Before
     $projectSource = Join-Path $compilerSource 'ArcticC/Compiler/ProjectFs'
     New-Item -ItemType Directory -Path $projectSource | Out-Null
     $projectFiles = 'ff.c', 'ff.h', 'diskio.h', 'ffconf.h', 'ffunicode.c'
@@ -89,6 +118,27 @@ if ($Healthy) {
     $guiSource = Join-Path $compilerSource 'ArcticC/Compiler/FreestandingVisualLayout.cs'
     Edit-FixtureSource $guiSource '            Serial("boot_view_ready", ReadyMessage);' @(
         '            Line("    call arcticc_ab_kernel_health");'
+    )
+    Edit-FixtureSource $guiSource '            Line("boot_view_poll:");' @(
+        '            Line("    call arcticc_ab_watchdog_progress");'
+    )
+    $systemSource = Join-Path $compilerSource 'ArcticC/Compiler/FreestandingCommandSystem.s'
+    Edit-FixtureSource $systemSource '    # The reference QEMU PC has the PIIX4 ACPI function at 00:01.3. Access' @(
+        '    testl %ebx, %ebx',
+        '    jz .Lsys_power_legacy',
+        '    call arcticc_ab_restart',
+        '    testl %eax, %eax',
+        '    jnz .Lsys_power_installed_restart_failed',
+        '.Lsys_power_legacy:'
+    ) -Placement Before
+    Edit-FixtureSource $systemSource '.Lsys_power_unsupported:' @(
+        '.Lsys_power_installed_restart_failed:',
+        '    system_write power_installed_restart_failed, boot_terminal_pipeline_diagnostic',
+        '    jmp .Lsys_handled'
+    ) -Placement Before
+    Edit-FixtureSource $systemSource '.Lsys_msg_power_restart_end:' @(
+        '.Lsys_msg_power_installed_restart_failed: .ascii "ArcticC could not safely restart the installed system.\n"',
+        '.Lsys_msg_power_installed_restart_failed_end:'
     )
 
     $updateSource = Join-Path $compilerSource 'ArcticC/Compiler/FreestandingUpdate.c'

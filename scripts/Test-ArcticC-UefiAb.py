@@ -9,9 +9,11 @@ import re
 import runpy
 from secrets import token_bytes
 import shutil
+import socket
 from struct import pack_into, unpack_from
 import subprocess
 import time
+from types import SimpleNamespace
 from zlib import crc32
 
 
@@ -33,6 +35,8 @@ B_IMAGE = b"ARCTICC AB B IMAGE VERIFIED\n"
 WATCHDOG = b"ARCTICC AB B WATCHDOG ARMED\n"
 HARDWARE_WATCHDOG = b"ARCTICC AB HARDWARE WATCHDOG ARMED\n"
 KERNEL_HANG = b"ARCTICC AB KERNEL HANG\n"
+GUI_HANG = b"ARCTICC AB KERNEL GUI HANG\n"
+RUNTIME_WATCHDOG = b"ARCTICC AB RUNTIME WATCHDOG ACTIVE\n"
 KERNEL_HEALTH = b"ARCTICC AB KERNEL HEALTH COMMITTED\n"
 KERNEL_HEALTH_FAILED = b"ARCTICC AB KERNEL HEALTH FAILED\n"
 PROMOTE_B = b"ARCTICC AB PROMOTE B\n"
@@ -273,7 +277,7 @@ def assert_scratch_disk(guest, disk):
     return blocks
 
 
-def observe_watchdog_disarmed(guest):
+def observe_without_reset(guest):
     events_before = reset_events(guest)
     deadline = time.monotonic() + RECOVERY_OBSERVATION_SECONDS
     while time.monotonic() < deadline:
@@ -315,7 +319,7 @@ def check_healthy_trial(guest, options, case, disk, template, nonce):
     verify_health(disk, 2, nonce)
     terminal_checks(guest, trace, options.healthy_version)
     print("The real kernel acknowledged the healthy trial on disk and completed a process.", flush=True)
-    observe_watchdog_disarmed(guest)
+    observe_without_reset(guest)
 
     check_promotion(guest, options)
     return failed_disk
@@ -334,8 +338,15 @@ def check_promotion(guest, options):
 
 
 @contextmanager
-def boot_guest(options, case, disk, forwards=()):
-    args = qemu_arguments(options, case, disk, forwards)
+def boot_guest(options, case, disk, forwards=(), installer=None):
+    if installer:
+        args = QEMU["qemu_arguments"](installer, case, disk, case / "serial.log")
+        if not options.bundled_trial:
+            sata = next(index for index, value in enumerate(args) if value.startswith("ide-hd,id=installed-sata,"))
+            args[sata] += ",share-rw=on"
+        args += ["-device", "i6300esb", "-action", "watchdog=reset"]
+    else:
+        args = qemu_arguments(options, case, disk, forwards)
     QEMU["json_log"](case / "qemu-arguments.json", args)
     with (case / "qemu-stderr.log").open("w", encoding="utf-8") as stderr:
         process = subprocess.Popen(args, cwd=case, stdin=subprocess.PIPE, stdout=subprocess.PIPE,
@@ -350,7 +361,13 @@ def boot_guest(options, case, disk, forwards=()):
             if memory["base-memory"] != RAM or memory.get("plugged-memory", 0):
                 raise RuntimeError(f"Unexpected guest memory configuration: {memory!r}.")
             QEMU["json_log"](case / "memory.json", memory)
-            QEMU["json_log"](case / "attached-blocks.json", assert_scratch_disk(guest, disk))
+            if installer:
+                blocks = guest.execute("query-block")
+                QEMU["assert_blocks"](blocks, {"usb-media": True, "target-media": False})
+                QEMU["assert_qcow2_target"](blocks, disk, installer.target_bytes)
+            else:
+                blocks = assert_scratch_disk(guest, disk)
+            QEMU["json_log"](case / "attached-blocks.json", blocks)
             yield guest
         except Exception:
             if process.poll() is None:
@@ -371,6 +388,142 @@ def boot_guest(options, case, disk, forwards=()):
                 except subprocess.TimeoutExpired:
                     process.kill()
                     process.wait(timeout=5)
+
+
+def stage_installed_fixture(guest, installer, case, candidate):
+    if not 4096 <= len(candidate) <= 8 * 1024 * 1024 or b"\xd6\x50\x52\xe8" not in candidate[:32768]:
+        raise ValueError("Expected an ArcticC Multiboot2 watchdog candidate bounded by the staging partition.")
+    descriptor = bytearray(SECTOR)
+    digest = hashlib.sha256(candidate).digest()
+    pack_into("<16sIII32s", descriptor, 0, UPDATE_MAGIC, len(candidate), ~len(candidate) & 0xFFFFFFFF,
+              crc32(candidate), digest)
+    pack_into("<I", descriptor, 60, crc32(descriptor[:60]))
+    aligned = (len(candidate) + SECTOR - 1) // SECTOR * SECTOR
+    fixture = case / "staged-release.raw"
+    fixture.write_bytes(descriptor + candidate.ljust(aligned, b"\0"))
+    guest.execute("stop")
+    with socket.socket() as reservation:
+        reservation.bind(("127.0.0.1", 0))
+        port = reservation.getsockname()[1]
+    guest.execute("nbd-server-start", {"addr": {"type": "inet", "data": {"host": "127.0.0.1", "port": str(port)}}})
+    try:
+        guest.execute("block-export-add", {"type": "nbd", "id": "staging", "name": "staging",
+                                           "node-name": "target-media", "writable": True})
+        target = (f"driver=raw,offset={UPDATE_OFFSET},size={SECTOR + aligned},file.driver=nbd,"
+                  f"file.server.type=inet,file.server.host=127.0.0.1,file.server.port={port},file.export=staging")
+        QEMU["run_image_tool"](installer, "convert", "-n", "-f", "raw", "--target-image-opts", "-t", "writeback",
+                               "-S", "0", fixture, target)
+    finally:
+        guest.execute("nbd-server-stop")
+    return digest
+
+
+def run_installed(options):
+    case = options.output.resolve()
+    case.mkdir(exist_ok=False)
+    disk = case / "arcticc-installed.qcow2"
+    image_tool = "qemu-img.exe" if options.qemu.suffix.lower() == ".exe" else "qemu-img"
+    installer = SimpleNamespace(qemu=options.qemu, qemu_img=options.qemu.with_name(image_tool),
+                                ovmf_code=options.ovmf_code, ovmf_vars=options.ovmf_vars,
+                                target_bytes=options.target_bytes, usb=options.installed_usb,
+                                expected_payload=True, interactive=True, ram_mib=RAM // (1024 * 1024),
+                                usb_controller="qemu-xhci", firmware_debug=False, boot_timeout=options.timeout)
+    source_hash = QEMU["sha256"](installer.usb)
+    candidate = options.candidate.read_bytes()
+    QEMU["run_image_tool"](installer, "create", "-f", "qcow2", "-o", "cluster_size=65536,preallocation=off",
+                           disk, installer.target_bytes)
+    QEMU["image_info"](installer, disk)
+
+    def assert_internal_only(guest):
+        blocks = guest.execute("query-block")
+        QEMU["assert_blocks"](blocks, {"target-media": False})
+        QEMU["assert_qcow2_target"](blocks, disk, installer.target_bytes)
+        return blocks
+
+    with boot_guest(options, case, disk, installer=installer) as guest:
+        pid = guest.process.pid
+        print(f"One isolated QEMU, PID {pid}, 128 MiB. Checking installation and internal-disk recovery.", flush=True)
+        offset = QEMU["confirm_interactive"](guest, installer, case, disk)
+        result = guest.wait_serial(QEMU["INSTALL_RESULT"], offset, timeout=options.timeout)
+        if QEMU["INSTALL_RESULT"].search(result)[0] != b"ARCTICC UEFI INSTALL PASS":
+            raise RuntimeError("The installer did not commit the internal A/B layout.")
+        QEMU["detach_usb"](guest)
+        QEMU["json_log"](case / "internal-only-blocks.json", assert_internal_only(guest))
+
+        if options.bundled_trial:
+            digest = hashlib.sha256(candidate).digest()
+        else:
+            offset = len(guest.read_serial())
+            guest.execute("system_reset")
+            trace = guest.wait_serial(RUNTIME_WATCHDOG, offset, timeout=options.timeout)
+            assert_order(trace, BOOT_A, HARDWARE_WATCHDOG, b"/EFI/BOOT/SLOTA.BIN", GUI_READY, RUNTIME_WATCHDOG)
+            terminal_checks(guest, trace, options.active_version)
+            print("Slot A is working from the internal virtual SATA disk with USB detached.", flush=True)
+            digest = stage_installed_fixture(guest, installer, case, candidate)
+        offset = len(guest.read_serial())
+        event_offset = len(guest.events)
+        guest.execute("system_reset")
+        if not options.bundled_trial:
+            guest.execute("cont")
+        trace = guest.wait_serial(RUNTIME_WATCHDOG, offset, timeout=options.timeout)
+        assert_order(trace, b"ARCTICC AB RELEASE STAGED\n", ATTEMPT, HARDWARE_WATCHDOG,
+                     b"/EFI/BOOT/SLOTB.BIN", GUI_READY, KERNEL_HEALTH, RUNTIME_WATCHDOG)
+        terminal_checks(guest, trace, options.healthy_version)
+        if options.bundled_trial:
+            tested_boot = ATTEMPT
+            expected_events = ["RESET", "WATCHDOG", "RESET"]
+        else:
+            guest.enter_command("shutdown /r /t 0")
+            tested_boot = PROMOTE_B
+            expected_events = ["RESET", "RESET", "WATCHDOG", "RESET"]
+
+        sequence = re.compile(tested_boot + b".*?" + RECOVERED.pattern + b".*?" + RUNTIME_WATCHDOG, re.DOTALL)
+        trace = guest.wait_serial(sequence, offset, timeout=options.timeout)
+        assert_order(trace, tested_boot, HARDWARE_WATCHDOG, b"/EFI/BOOT/SLOTB.BIN", GUI_READY,
+                     KERNEL_HEALTH, RUNTIME_WATCHDOG, GUI_HANG, b"ARCTICC AB REJECT B WATCHDOG STATUS\n",
+                     b"ARCTICC AB REJECT B UNCLEAN RESTART\n", ROLLBACK, BOOT_A, HARDWARE_WATCHDOG,
+                     GUI_READY, RUNTIME_WATCHDOG)
+        events = [event for event in guest.events[event_offset:] if event["event"] in ("WATCHDOG", "RESET")]
+        if ([event["event"] for event in events] != expected_events or events[0]["data"].get("guest") or
+                (not options.bundled_trial and events[1]["data"].get("reason") != "guest-reset") or
+                events[-2]["data"].get("action") != "reset" or events[-1]["data"].get("reason") != "guest-reset"):
+            raise RuntimeError(f"Expected a hardware watchdog reset with no host intervention: {events!r}.")
+        assert_internal_only(guest)
+        terminal_checks(guest, trace[trace.rindex(BOOT_A):], options.active_version)
+        observe_without_reset(guest)
+
+        offset = len(guest.read_serial())
+        guest.execute("system_reset")
+        trace = guest.wait_serial(GUI_READY, offset, timeout=options.timeout)
+        assert_order(trace, BOOT_A, GUI_READY)
+        if ATTEMPT in trace or PROMOTE_B in trace or KEEP_B in trace:
+            raise RuntimeError("The rejected build became selectable again after a later restart.")
+        assert_internal_only(guest)
+
+    if QEMU["sha256"](installer.usb) != source_hash:
+        raise RuntimeError("The read-only installer USB image changed.")
+    if options.bundled_trial:
+        esp = case / "installed-esp.raw"
+        QEMU["read_image_slice"](installer, disk, esp, 0, UPDATE_OFFSET)
+        volume = FatReader(esp)
+        if (volume.read(*BOOT_DIRECTORY, b"SLOTA   BIN") != options.active.read_bytes() or
+                volume.read(*BOOT_DIRECTORY, b"SLOTB   BIN") != candidate or
+                volume.read(b"ABSTATE BIN") != state_record(3)):
+            raise RuntimeError("The installed kernels or durable rejection state did not match after recovery.")
+        trial_result = (f"The installer staged candidate B SHA-256 {digest.hex()} from the virtual USB after confirmation.\n"
+                        "B reached the desktop, confirmed health and deliberately froze on its first boot.\n"
+                        "Offline read-back matched both installed kernels and the durable rejection record.\n")
+    else:
+        trial_result = (f"Candidate B SHA-256 {digest.hex()} confirmed health and promoted after a clean restart.\n"
+                        "Confirmed B reached the desktop again, fed the watchdog, and then deliberately froze.\n")
+    proof = (f"PASS installed A/B recovery in one isolated QEMU (PID {pid}, 128 MiB).\n"
+             f"The interactive installer protected the disk until confirmation and installed to a {installer.target_bytes}-byte sparse qcow2.\n"
+             f"The read-only virtual USB was detached before starting ArcticC. No real disks, nesting or network were attached.\n"
+             f"{trial_result}Slot A ran version {options.active_version}.\n"
+             "QMP observed the emulated hardware watchdog reset. The internal disk selected A and the pozdrav process exited with status 0.\n"
+             f"Slot A stayed responsive without any further watchdog reset for {RECOVERY_OBSERVATION_SECONDS} s and remained selected on the next boot.\n")
+    (case / "proof.txt").write_text(proof, encoding="utf-8")
+    print(proof, end="")
 
 
 def run_release(options, case, disk, manager, loader, active, candidate, failure):
@@ -426,7 +579,7 @@ def run_release(options, case, disk, manager, loader, active, candidate, failure
                 verify_disk(disk, active, candidate, failure, 2)
                 verify_health(disk, 2, nonce)
                 terminal_checks(guest, trace, options.healthy_version)
-                observe_watchdog_disarmed(guest)
+                observe_without_reset(guest)
                 check_promotion(guest, options)
                 if any(event["event"] == "WATCHDOG" for event in guest.events):
                     raise RuntimeError("The healthy candidate unexpectedly triggered the hardware watchdog.")
@@ -495,7 +648,7 @@ def run(options):
         terminal_checks(guest, trace, options.active_version)
         print("Stable ArcticC recovered and a process completed after the unattended reset.", flush=True)
         if options.hardware_watchdog:
-            observe_watchdog_disarmed(guest)
+            observe_without_reset(guest)
 
         offset = len(guest.read_serial())
         guest.execute("system_reset")
@@ -540,8 +693,13 @@ def run(options):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    for name in ("qemu", "ovmf-code", "ovmf-vars", "manager", "loader", "active", "candidate", "failure"):
+    for name in ("qemu", "ovmf-code", "ovmf-vars", "candidate"):
         parser.add_argument(f"--{name}", type=QEMU["regular_file"], required=True)
+    for name in ("manager", "loader", "active", "failure"):
+        parser.add_argument(f"--{name}", type=QEMU["regular_file"])
+    parser.add_argument("--installed-usb", type=QEMU["regular_file"], help="Test the installed watchdog from a blank virtual SATA disk")
+    parser.add_argument("--bundled-trial", action="store_true", help="Require the installer to stage the hanging candidate before USB removal")
+    parser.add_argument("--target-bytes", type=int, default=1_000_204_886_016, help="Logical size of the installed-mode qcow2")
     parser.add_argument("--active-version", required=True)
     parser.add_argument("--hardware-watchdog", action="store_true", help="Test a post-handoff kernel hang with i6300esb")
     parser.add_argument("--healthy-candidate", type=QEMU["regular_file"], help="Also confirm this candidate in the same VM")
@@ -554,6 +712,17 @@ def main():
     options = parser.parse_args()
     if options.timeout < 1:
         parser.error("The timeout must be at least one second.")
+    if options.bundled_trial and not (options.installed_usb and options.active):
+        parser.error("The bundled trial requires --installed-usb and --active for kernel read-back verification.")
+    if options.installed_usb:
+        if not options.healthy_version:
+            parser.error("The installed watchdog test requires --healthy-version for the candidate version.")
+        if not (256 * 1024 * 1024 <= options.target_bytes <= 0xFFFFFFFF * SECTOR and options.target_bytes % SECTOR == 0):
+            parser.error("The installed watchdog scratch disk must use 512-byte sectors and hold the project partition.")
+        run_installed(options)
+        return
+    if not all((options.manager, options.loader, options.active, options.failure)):
+        parser.error("Fixture testing requires --manager, --loader, --active and --failure.")
     if options.healthy_candidate and not (options.hardware_watchdog and options.healthy_version):
         parser.error("Healthy candidate testing requires --hardware-watchdog and --healthy-version.")
     if options.release_tls or options.github_release:

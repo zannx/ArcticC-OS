@@ -1,4 +1,4 @@
-/* Appended to the AHCI module in the isolated A/B test build only. */
+/* Appended to the AHCI module for installed and fixture A/B boots. */
 enum
 {
     AbHealthQ35 = 0x29c08086u,
@@ -12,6 +12,9 @@ enum
     AbHealthWatchdogControl = 0x68,
     AbHealthWatchdogEnable = 2,
     AbHealthWatchdogLock = 1,
+    AbHealthWatchdogReload = 0x0c,
+    AbHealthWatchdogPing = 1 << 8,
+    AbHealthWatchdogFeedTicks = 100,
     AbStageDescriptorLba = 98304,
     AbStagePayloadLba = AbStageDescriptorLba + 1,
     AbStageMinBytes = 4096,
@@ -22,7 +25,10 @@ enum
     AbStageGptTableSectors = 32,
     AbStageBackupGpt = AbStageLastDiskLba - AbStageGptTableSectors,
     AbStageHeaderCrcOffset = 60,
-    AbHealthInvalidPhase = 3,
+    AbHealthArmed = 1,
+    AbHealthConfirmed = 2,
+    AbHealthClean = 3,
+    AbHealthInvalidPhase = 4,
     AbHealthSkipped = 3,
     AbStageSaved = 1, AbStageFailed = 0, AbStageUnsupported = -1, AbStageProtected = -2,
 };
@@ -35,6 +41,25 @@ typedef struct AbStageImage
 } AbStageImage;
 
 static const unsigned char abStageMagic[] = "ARCTICC AB UP V1";
+
+_Static_assert(AbHealthSataLba == ArcticcInstalledAbHealthLba && AbStageDescriptorLba == ArcticcInstalledAbReleaseLba &&
+    AbStageLastLba <= ArcticcInstalledAbReleaseLast && AbStageMaxBytes == ArcticcInstalledAbReleaseMaxBytes,
+    "Installed A/B writes must stay inside the reserved mailbox and staging partitions");
+
+extern unsigned abBootSlot __asm__("arcticc_ab_boot_slot");
+static ArcticcTco abRuntimeTco;
+static unsigned abRuntimeQemuReload, abRuntimeLastFeed;
+#ifdef ARCTICC_AB_DESKTOP_HANG_TICKS
+static unsigned abRuntimeStart;
+#endif
+
+static int ab_tco_mmio_valid(unsigned address, unsigned bytes)
+{
+    unsigned cr0;
+    __asm__ volatile ("movl %%cr0, %0" : "=r"(cr0));
+    return !(cr0 & (1u << 31)) && ar9565_platform_native_memory(address, bytes, 0) &&
+        ar9565_platform_native_uncached(address, bytes);
+}
 
 static void ab_health_log(const char *text)
 {
@@ -74,11 +99,11 @@ static int ab_bytes_zero(const unsigned char *bytes, unsigned size)
     return 1;
 }
 
-static unsigned ab_health_record_phase(const unsigned char *record)
+static unsigned ab_health_record_phase(const unsigned char *record, unsigned maximum)
 {
     static const unsigned char magic[] = "ARCTICC AB OK V1";
     unsigned phase = ar9565_platform_read_le32(record + 16);
-    if (!ab_health_bytes_equal(record, magic, sizeof(magic) - 1) || phase > 2 ||
+    if (!ab_health_bytes_equal(record, magic, sizeof(magic) - 1) || phase > maximum ||
         ar9565_platform_read_le32(record + 20) != ~phase ||
         ar9565_platform_read_le32(record + 40) != ahci_crc32(record, 40) ||
         ab_bytes_zero(record + 24, 16) || !ab_bytes_zero(record + 44, AbHealthSectorBytes - 44))
@@ -157,33 +182,11 @@ static int ab_disk_command(unsigned port, unsigned bus, unsigned command, unsign
         *(volatile unsigned *)&dma->commandList[1] == bytes;
 }
 
-static unsigned ab_health_commit(unsigned port, unsigned bus, int watchdog_running)
+static int ab_health_write_phase(unsigned port, unsigned bus, unsigned phase)
 {
-    if (!ab_health_disk_identity(port, bus))
-    {
-        ab_health_log("ARCTICC AB KERNEL HEALTH DISK ID REJECTED\r\n");
-        return 0;
-    }
-    if (!ab_disk_command(port, bus, AhciReadDmaExt, AbHealthSataLba, 1))
-    {
-        ab_health_log("ARCTICC AB KERNEL HEALTH READ FAILED\r\n");
-        return 0;
-    }
-
     unsigned char *record = bootAhciDma.buffer;
-    unsigned phase = ab_health_record_phase(record);
-    if (phase == 2)
-        return 2;
-    if (!watchdog_running)
-        return AbHealthSkipped;
-    if (phase != 1)
-    {
-        ab_health_log("ARCTICC AB KERNEL HEALTH RECORD REJECTED\r\n");
-        return 0;
-    }
-
-    ab_health_write_u32(record + 16, 2);
-    ab_health_write_u32(record + 20, ~2u);
+    ab_health_write_u32(record + 16, phase);
+    ab_health_write_u32(record + 20, ~phase);
     ab_health_write_u32(record + 40, ahci_crc32(record, 40));
     unsigned char expected[AbHealthSectorBytes];
     for (unsigned index = 0; index < sizeof(expected); ++index)
@@ -197,6 +200,27 @@ static unsigned ab_health_commit(unsigned port, unsigned bus, int watchdog_runni
         return 0;
     }
     return 1;
+}
+
+static unsigned ab_health_commit(unsigned port, unsigned bus, int watchdog_running)
+{
+    if (!ab_disk_command(port, bus, AhciReadDmaExt, AbHealthSataLba, 1))
+    {
+        ab_health_log("ARCTICC AB KERNEL HEALTH READ FAILED\r\n");
+        return 0;
+    }
+
+    unsigned phase = ab_health_record_phase(bootAhciDma.buffer, AbHealthConfirmed);
+    if (phase == AbHealthConfirmed)
+        return 2;
+    if (!watchdog_running)
+        return AbHealthSkipped;
+    if (phase != AbHealthArmed)
+    {
+        ab_health_log("ARCTICC AB KERNEL HEALTH RECORD REJECTED\r\n");
+        return 0;
+    }
+    return ab_health_write_phase(port, bus, AbHealthConfirmed);
 }
 
 static int ab_stage_gpt_lba(const unsigned char *field, unsigned value)
@@ -278,14 +302,10 @@ static int ab_stage_transfer(unsigned port, unsigned bus, const AbStageImage *im
 
 static int ab_stage_commit(unsigned port, unsigned bus, const AbStageImage *image)
 {
-    if (!ab_health_disk_identity(port, bus) || !ab_stage_gpt_table(port, bus, 1, 2, AbStageLastDiskLba) ||
-        !ab_stage_gpt_table(port, bus, AbStageLastDiskLba, AbStageBackupGpt, 1))
-        return AbStageUnsupported;
-
     unsigned char *buffer = bootAhciDma.buffer;
     if (!ab_disk_command(port, bus, AhciReadDmaExt, AbHealthSataLba, 1))
         return AbStageFailed;
-    unsigned phase = ab_bytes_zero(buffer, AbHealthSectorBytes) ? 0 : ab_health_record_phase(buffer);
+    unsigned phase = ab_bytes_zero(buffer, AbHealthSectorBytes) ? 0 : ab_health_record_phase(buffer, AbHealthConfirmed);
     unsigned char previous_nonce[16];
     for (unsigned index = 0; index < sizeof(previous_nonce); ++index)
         previous_nonce[index] = buffer[24 + index];
@@ -375,7 +395,15 @@ static int ab_disk_transaction(unsigned bus, int watchdog_running, const AbStage
         ahci_start_port(port, (command & ~running) | AhciFre | AhciSt))
     {
         ahci_write(port, AhciIs, ahci_read(port, AhciIs));
-        result = image ? ab_stage_commit(port, bus, image) : (int)ab_health_commit(port, bus, watchdog_running);
+        if (!ab_health_disk_identity(port, bus))
+            ab_health_log("ARCTICC AB KERNEL HEALTH DISK ID REJECTED\r\n");
+        else if (!image)
+            result = (int)ab_health_commit(port, bus, watchdog_running);
+        else if (ab_stage_gpt_table(port, bus, 1, 2, AbStageLastDiskLba) &&
+                 ab_stage_gpt_table(port, bus, AbStageLastDiskLba, AbStageBackupGpt, 1))
+            result = ab_stage_commit(port, bus, image);
+        else
+            result = AbStageUnsupported;
     }
 
     int engine_stopped = ahci_stop_port(port);
@@ -441,8 +469,171 @@ static unsigned ab_find_watchdog(void)
     return watchdog;
 }
 
+static int ab_installed_identity(const ProjectDisk *disk, const ProjectGpt *gpt)
+{
+    static const unsigned char magic[16] = ARCTICC_INSTALLED_AB_MAGIC;
+    const unsigned char *bytes = bootAhciDma.buffer;
+    return project_disk_command(disk, AhciReadDmaExt, ArcticcInstalledAbIdentityLba, 1) &&
+        ab_health_bytes_equal(bytes, magic, sizeof(magic)) &&
+        ab_health_bytes_equal(bytes + ArcticcInstalledAbDiskGuidOffset, gpt->diskId, sizeof(gpt->diskId)) &&
+        ab_health_bytes_equal(bytes + ArcticcInstalledAbEspGuidOffset, gpt->espId, sizeof(gpt->espId)) &&
+        ab_health_bytes_equal(bytes + ArcticcInstalledAbAtaSerialOffset, disk->serial, sizeof(disk->serial)) &&
+        ar9565_platform_read_le32(bytes + ArcticcInstalledAbCrcOffset) == ahci_crc32(bytes, ArcticcInstalledAbCrcOffset) &&
+        ab_bytes_zero(bytes + ArcticcInstalledAbIdentityBytes, AbHealthSectorBytes - ArcticcInstalledAbIdentityBytes);
+}
+
+static int ab_installed_disk_operation(const ProjectDisk *disk, const ProjectGpt *gpt, void *argument)
+{
+    if (!ab_installed_identity(disk, gpt))
+    {
+        ab_health_log("ARCTICC AB KERNEL INSTALLED DISK ID REJECTED\r\n");
+        return 0;
+    }
+    if (argument)
+        return ab_stage_commit(disk->port, disk->bus, argument);
+    return (int)ab_health_commit(disk->port, disk->bus, 1);
+}
+
+static int ab_installed_restart_record(const ProjectDisk *disk, const ProjectGpt *gpt, void *argument)
+{
+    const unsigned target = *(const unsigned *)argument;
+    if (!ab_installed_identity(disk, gpt) ||
+        !ab_disk_command(disk->port, disk->bus, AhciReadDmaExt, AbHealthSataLba, 1))
+        return 0;
+    unsigned previous = ab_health_record_phase(bootAhciDma.buffer, AbHealthClean);
+    if (target == AbHealthClean)
+        return previous == AbHealthConfirmed && ab_health_write_phase(disk->port, disk->bus, target);
+    return previous == AbHealthConfirmed ||
+        (previous == AbHealthClean && ab_health_write_phase(disk->port, disk->bus, AbHealthConfirmed));
+}
+
+static unsigned ab_qemu_watchdog_reload(void)
+{
+    if (!ab_qemu_disk_bus())
+        return 0;
+    unsigned bdf = ab_find_watchdog();
+    if (!bdf || (ab_health_watchdog_control(bdf) & (AbHealthWatchdogEnable | AbHealthWatchdogLock)) !=
+        AbHealthWatchdogEnable || !(boot_pci_read(bdf, PCI_COMMAND) & PCI_CMD_MEMORY))
+        return 0;
+    unsigned bar = boot_pci_read(bdf, PCI_BAR0);
+    if (bar < 0x80000000u || (bar & 15u))
+        return 0;
+    return bar + AbHealthWatchdogReload;
+}
+
+static void ab_watchdog_ping(void)
+{
+    if (abRuntimeQemuReload)
+    {
+        volatile unsigned short *reload = (volatile unsigned short *)(__UINTPTR_TYPE__)abRuntimeQemuReload;
+        *reload = 0x80;
+        *reload = 0x86;
+        *reload = AbHealthWatchdogPing;
+    }
+    else
+        arcticc_tco_ping(&abRuntimeTco);
+}
+
+int arcticc_ab_restart(void) __asm__("arcticc_ab_restart");
+
+int arcticc_ab_restart(void)
+{
+    if (!abBootSlot || (!abRuntimeTco.base && !abRuntimeQemuReload))
+        return 0;
+    if ((abRuntimeTco.base && !arcticc_tco_running(&abRuntimeTco)) ||
+        (abRuntimeQemuReload && ab_qemu_watchdog_reload() != abRuntimeQemuReload))
+        return -1;
+
+    ab_watchdog_ping();
+    if (abBootSlot == 'B')
+    {
+        unsigned phase = AbHealthClean;
+        if (!project_disk_transaction(ab_installed_restart_record, &phase, 1))
+        {
+            phase = AbHealthConfirmed;
+            (void)project_disk_transaction(ab_installed_restart_record, &phase, 1);
+            return -1;
+        }
+        ab_health_log("ARCTICC AB KERNEL CLEAN RESTART\r\n");
+    }
+    __asm__ volatile ("outb %0, %1" : : "a"((unsigned char)6), "d"((unsigned short)0xcf9) : "memory");
+
+    /* A supported reset should not return. Revoke B's request if the machine remains live. */
+    unsigned start = boot_get_ticks();
+    for (unsigned attempt = 0; attempt < 10000000u && boot_get_ticks() - start < 25; ++attempt)
+        __asm__ volatile ("pause");
+    if (abBootSlot == 'B')
+    {
+        unsigned phase = AbHealthConfirmed;
+        (void)project_disk_transaction(ab_installed_restart_record, &phase, 1);
+    }
+    return -1;
+}
+
+void arcticc_ab_watchdog_progress(void) __asm__("arcticc_ab_watchdog_progress");
+
+void arcticc_ab_watchdog_progress(void)
+{
+    if (!abRuntimeTco.base && !abRuntimeQemuReload)
+        return;
+    unsigned now = boot_get_ticks();
+#ifdef ARCTICC_AB_DESKTOP_HANG_TICKS
+    if (abBootSlot == 'B' && now - abRuntimeStart >= ARCTICC_AB_DESKTOP_HANG_TICKS)
+    {
+        ab_health_log("ARCTICC AB KERNEL GUI HANG\r\n");
+        for (;;)
+            __asm__ volatile ("pause");
+    }
+#endif
+    if (now - abRuntimeLastFeed < AbHealthWatchdogFeedTicks)
+        return;
+    abRuntimeLastFeed = now;
+    ab_watchdog_ping();
+}
+
+static void ab_installed_watchdog_adopt(void)
+{
+    ArcticcTco tco = {0};
+    unsigned reload = ab_qemu_watchdog_reload();
+    if (!reload && (!arcticc_tco_detect(&tco) || !arcticc_tco_running(&tco)))
+        return;
+
+    if (abBootSlot == 'B')
+    {
+        int health = project_disk_transaction(ab_installed_disk_operation, 0, 1);
+        if (health != 1 && health != 2)
+        {
+            ab_health_log("ARCTICC AB KERNEL INSTALLED HEALTH FAILED\r\n");
+            return;
+        }
+        ab_health_log(health == 1 ? "ARCTICC AB KERNEL HEALTH COMMITTED\r\n" :
+            "ARCTICC AB KERNEL HEALTH ALREADY COMMITTED\r\n");
+    }
+
+    abRuntimeTco = tco;
+    abRuntimeQemuReload = reload;
+    abRuntimeLastFeed = boot_get_ticks();
+#ifdef ARCTICC_AB_DESKTOP_HANG_TICKS
+    abRuntimeStart = abRuntimeLastFeed;
+#endif
+    ab_watchdog_ping();
+    ab_health_log("ARCTICC AB RUNTIME WATCHDOG ACTIVE\r\n");
+}
+
 static int arcticc_ab_stage_download(const unsigned char *data, unsigned size, const unsigned char *sha256)
 {
+    if (!data || !sha256 || size < AbStageMinBytes || size > AbStageMaxBytes || ab_bytes_zero(sha256, 16))
+        return AbStageFailed;
+    const AbStageImage image = {data, size, sha256};
+    if (abBootSlot)
+    {
+        if (!abRuntimeQemuReload && !abRuntimeTco.base)
+            return AbStageUnsupported;
+        if (abBootSlot != 'A')
+            return AbStageProtected;
+        return project_disk_transaction(ab_installed_disk_operation, (void *)&image, 1);
+    }
+
     unsigned bus = ab_qemu_disk_bus();
     if (!bus)
         return AbStageUnsupported;
@@ -452,10 +643,6 @@ static int arcticc_ab_stage_download(const unsigned char *data, unsigned size, c
     unsigned control = ab_health_watchdog_control(watchdog);
     if (control & (AbHealthWatchdogEnable | AbHealthWatchdogLock))
         return AbStageProtected;
-    if (!data || !sha256 || size < AbStageMinBytes || size > AbStageMaxBytes || ab_bytes_zero(sha256, 16))
-        return AbStageFailed;
-
-    const AbStageImage image = {data, size, sha256};
     return ab_disk_transaction(bus, 0, &image);
 }
 
@@ -463,6 +650,11 @@ void arcticc_ab_kernel_health(void) __asm__("arcticc_ab_kernel_health");
 
 void arcticc_ab_kernel_health(void)
 {
+    if (abBootSlot)
+    {
+        ab_installed_watchdog_adopt();
+        return;
+    }
     unsigned bus = ab_qemu_disk_bus();
     if (!bus)
         return;

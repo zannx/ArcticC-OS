@@ -20,12 +20,14 @@ typedef struct ProjectDisk
 {
     unsigned port, bus, capacity;
     unsigned char serial[20];
+    int qemuFixture;
 } ProjectDisk;
 
 typedef struct ProjectGpt
 {
     unsigned entriesCrc;
-    unsigned char diskId[16], projectId[16];
+    unsigned char diskId[16], espId[16], projectId[16];
+    int installedAb;
 } ProjectGpt;
 
 static int project_equal(const unsigned char *a, const unsigned char *b, unsigned bytes)
@@ -106,7 +108,7 @@ static int project_disk_command(const ProjectDisk *disk, unsigned command, unsig
         *(volatile unsigned *)&dma->commandList[1] == bytes;
 }
 
-static int project_disk_identity(ProjectDisk *disk, int qemu)
+static int project_disk_identity(ProjectDisk *disk)
 {
     BootAhciProbe probe;
     const unsigned char *identify = bootAhciDma.buffer;
@@ -118,8 +120,7 @@ static int project_disk_identity(ProjectDisk *disk, int qemu)
         !(ahci_word(identify, 83) & (1u << 13))) /* ATA FLUSH CACHE EXT */
         return 0;
     const unsigned long long capacity = probe.bytes >> 9;
-    if (capacity < ProjectMinimumDiskSectors || capacity > ~0u ||
-        (qemu && !project_equal((const unsigned char *)probe.model, qemuModel, sizeof(qemuModel))))
+    if (capacity < ProjectMinimumDiskSectors || capacity > ~0u)
         return 0;
     disk->capacity = (unsigned)capacity;
 
@@ -132,7 +133,9 @@ static int project_disk_identity(ProjectDisk *disk, int qemu)
         disk->serial[index] = ch;
         nonblank |= ch != ' ';
     }
-    return nonblank && (!qemu || project_equal(disk->serial, qemuSerial, sizeof(disk->serial)));
+    disk->qemuFixture = project_equal((const unsigned char *)probe.model, qemuModel, sizeof(qemuModel)) &&
+        project_equal(disk->serial, qemuSerial, sizeof(disk->serial));
+    return nonblank;
 }
 
 static int project_name_matches(const unsigned char *name)
@@ -163,6 +166,8 @@ static int project_read_gpt(const ProjectDisk *disk, unsigned header, unsigned p
     static const unsigned char dataType[] = {
         0xa2, 0xa0, 0xd0, 0xeb, 0xe5, 0xb9, 0x33, 0x44, 0x87, 0xc0, 0x68, 0xb6, 0xb7, 0x26, 0x99, 0xc7,
     };
+    static const unsigned char healthType[] = ARCTICC_INSTALLED_AB_HEALTH_TYPE;
+    static const unsigned char releaseType[] = ARCTICC_INSTALLED_AB_RELEASE_TYPE;
     unsigned char *bytes = bootAhciDma.buffer;
     if (!project_disk_command(disk, AhciReadDmaExt, header, 1) ||
         !project_equal(bytes, (const unsigned char *)"EFI PART", 8) ||
@@ -182,8 +187,9 @@ static int project_read_gpt(const ProjectDisk *disk, unsigned header, unsigned p
     gpt->entriesCrc = ar9565_platform_read_le32(bytes + 88);
     project_copy(gpt->diskId, bytes + 56, sizeof(gpt->diskId));
 
-    unsigned esp = 0, project = 0, checksum = ~0u;
-    unsigned char espId[16];
+    unsigned esp = 0, project = 0, health = 0, release = 0, checksum = ~0u;
+    unsigned indexes = 0;
+    unsigned espEnd = 0;
     for (unsigned lba = table; lba < table + ProjectGptTableSectors; lba += ProjectSectorBatch)
     {
         if (!project_disk_command(disk, AhciReadDmaExt, lba, ProjectSectorBatch))
@@ -192,6 +198,7 @@ static int project_read_gpt(const ProjectDisk *disk, unsigned header, unsigned p
         for (unsigned offset = 0; offset < AhciMaxSectorBytes; offset += ProjectGptEntryBytes)
         {
             const unsigned char *entry = bytes + offset;
+            unsigned index = ((lba - table) * ProjectSectorBytes + offset) / ProjectGptEntryBytes;
             if (project_zero(entry, 16))
                 continue;
             if (project_zero(entry + 16, 16) || project_equal(entry + 16, gpt->diskId, 16))
@@ -202,19 +209,40 @@ static int project_read_gpt(const ProjectDisk *disk, unsigned header, unsigned p
                 if (esp++ || !project_gpt_lba(entry + 32, 2048) || !project_gpt_lba(entry + 40, end) ||
                     end < 2048 || end >= ProjectFirstLba)
                     return 0;
-                project_copy(espId, entry + 16, sizeof(espId));
+                espEnd = end;
+                indexes |= index == 0 ? 1u : 0u;
+                project_copy(gpt->espId, entry + 16, sizeof(gpt->espId));
             }
-            else
+            else if (project_equal(entry, dataType, sizeof(dataType)))
             {
-                if (project++ || !project_equal(entry, dataType, sizeof(dataType)) || !project_name_matches(entry + 56) ||
+                if (project++ || !project_name_matches(entry + 56) ||
                     !project_gpt_lba(entry + 32, ProjectFirstLba) ||
                     !project_gpt_lba(entry + 40, ProjectFirstLba + ProjectSectors - 1) || !project_zero(entry + 48, 8))
                     return 0;
+                indexes |= index == 1 ? 2u : 0u;
                 project_copy(gpt->projectId, entry + 16, sizeof(gpt->projectId));
             }
+            else if (project_equal(entry, healthType, sizeof(healthType)))
+            {
+                if (health++ || index != ArcticcInstalledAbHealthPartitionIndex ||
+                    !project_gpt_lba(entry + 32, ArcticcInstalledAbHealthLba) ||
+                    !project_gpt_lba(entry + 40, ArcticcInstalledAbIdentityLba))
+                    return 0;
+            }
+            else if (project_equal(entry, releaseType, sizeof(releaseType)))
+            {
+                if (release++ || index != ArcticcInstalledAbReleasePartitionIndex ||
+                    !project_gpt_lba(entry + 32, ArcticcInstalledAbReleaseLba) ||
+                    !project_gpt_lba(entry + 40, ArcticcInstalledAbReleaseLast))
+                    return 0;
+            }
+            else
+                return 0;
         }
     }
-    return esp == 1 && project == 1 && !project_equal(espId, gpt->projectId, sizeof(espId)) &&
+    gpt->installedAb = health == 1 && release == 1 && indexes == 3 && espEnd == ArcticcInstalledAbReleaseLba - 1;
+    return esp == 1 && project == 1 && ((!health && !release) || gpt->installedAb) &&
+        !project_equal(gpt->espId, gpt->projectId, sizeof(gpt->espId)) &&
         ~checksum == gpt->entriesCrc;
 }
 
@@ -229,7 +257,9 @@ static int project_validate_gpt(const ProjectDisk *disk, ProjectGpt *gpt)
         project_zero(bootAhciDma.buffer + 462, 3 * 16) &&
         project_read_gpt(disk, 1, end, 2, gpt) &&
         project_read_gpt(disk, end, 1, end - ProjectGptTableSectors, &backup) &&
-        gpt->entriesCrc == backup.entriesCrc && project_equal(gpt->diskId, backup.diskId, sizeof(gpt->diskId)) &&
+        gpt->entriesCrc == backup.entriesCrc && gpt->installedAb == backup.installedAb &&
+        project_equal(gpt->diskId, backup.diskId, sizeof(gpt->diskId)) &&
+        project_equal(gpt->espId, backup.espId, sizeof(gpt->espId)) &&
         project_equal(gpt->projectId, backup.projectId, sizeof(gpt->projectId));
 }
 
@@ -371,27 +401,33 @@ static unsigned project_port(unsigned bar, int qemu)
     return selected;
 }
 
-static int project_operation(ProjectDisk *disk, int qemu, unsigned lba, unsigned count, unsigned char *buffer, int write)
+typedef int (*ProjectDiskOperation)(const ProjectDisk *, const ProjectGpt *, void *);
+
+typedef struct ProjectIo
 {
-    ProjectGpt gpt;
-    if (!project_disk_identity(disk, qemu) || !project_validate_gpt(disk, &gpt))
-        return 0;
-    unsigned reserved = project_read_volume(disk, &gpt);
+    unsigned lba, count;
+    unsigned char *buffer;
+    int write;
+} ProjectIo;
+
+static int project_operation(const ProjectDisk *disk, const ProjectGpt *gpt, void *argument)
+{
+    const ProjectIo *io = argument;
+    unsigned reserved = project_read_volume(disk, gpt);
     if (!reserved)
         return 0;
-    if (!count)
+    if (!io->count)
         return 1;
     /* Only the two FSInfo sectors are mutable in the FAT reserved region. */
-    if (write && lba < reserved && (count != 1 || (lba != 1 && lba != 7)))
+    if (io->write && io->lba < reserved && (io->count != 1 || (io->lba != 1 && io->lba != 7)))
         return 0;
-    return project_transfer(disk, lba, count, buffer, write) &&
-        (!write || project_verify_write(disk, lba, count, buffer));
+    return project_transfer(disk, io->lba, io->count, io->buffer, io->write) &&
+        (!io->write || project_verify_write(disk, io->lba, io->count, io->buffer));
 }
 
-static int project_io(unsigned lba, unsigned count, unsigned char *buffer, int write)
+static int project_disk_transaction(ProjectDiskOperation operation, void *argument, int installedAb)
 {
-    if (bootAhciQuarantined || !boot_terminal_native_hardware() || count > 128 ||
-        (count && (!buffer || lba >= ProjectSectors || count > ProjectSectors - lba)))
+    if (bootAhciQuarantined || !boot_terminal_native_hardware())
         return 0;
     int qemu = boot_terminal_reference_qemu();
     BootPciDevice device;
@@ -435,7 +471,10 @@ static int project_io(unsigned lba, unsigned count, unsigned char *buffer, int w
         ahci_start_port(port, (previous.command & ~(AhciSt | AhciCr | AhciFre | AhciFr)) | AhciFre | AhciSt))
     {
         ProjectDisk disk = {.port = port, .bus = bus};
-        result = project_operation(&disk, qemu, lba, count, buffer, write);
+        ProjectGpt gpt;
+        if (project_disk_identity(&disk) && project_validate_gpt(&disk, &gpt) &&
+            (!installedAb || gpt.installedAb) && (!qemu || gpt.installedAb || disk.qemuFixture))
+            result = operation(&disk, &gpt, argument);
     }
     int engineStopped = ahci_stop_port(port);
     int dmaStopped = ahci_set_pci_command(bdf, stopped);
@@ -449,6 +488,14 @@ static int project_io(unsigned lba, unsigned count, unsigned char *buffer, int w
     if (events != ~0u && (events & ~previous.events))
         ahci_write(port, AhciIs, events & ~previous.events);
     return result;
+}
+
+static int project_io(unsigned lba, unsigned count, unsigned char *buffer, int write)
+{
+    if (count > 128 || (count && (!buffer || lba >= ProjectSectors || count > ProjectSectors - lba)))
+        return 0;
+    ProjectIo request = {lba, count, buffer, write};
+    return project_disk_transaction(project_operation, &request, 0);
 }
 
 unsigned arcticc_project_sectors(void) __asm__("arcticc_project_sectors");

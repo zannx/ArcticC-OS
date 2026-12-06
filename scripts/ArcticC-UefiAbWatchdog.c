@@ -1,6 +1,10 @@
-/* QEMU-only EFI chainloader for a trial boot under the i6300esb watchdog. */
+/* EFI chainloader for boot under an i6300esb or Haswell-LP hardware watchdog. */
 #include <stddef.h>
 #include <stdint.h>
+
+#ifdef ARCTICC_INSTALLED_AB
+#include "ArcticC-UefiAbTco.h"
+#endif
 
 #if defined(_WIN32)
 #define EFIAPI
@@ -35,7 +39,8 @@ typedef struct {
     EfiStatus (EFIAPI *startImage)(EfiHandle, EfiSize *, Char16 **);
     void *exit;
     EfiStatus (EFIAPI *unloadImage)(EfiHandle);
-    void *beforeSetWatchdogTimer[3];
+    void *beforeStall[2];
+    EfiStatus (EFIAPI *stall)(EfiSize);
     EfiStatus (EFIAPI *setWatchdogTimer)(uint64_t, uint64_t, EfiSize, const Char16 *);
     void *beforeLocateHandleBuffer[6];
     EfiStatus (EFIAPI *locateHandleBuffer)(uint32_t, const EfiGuid *, const void *, EfiSize *, EfiHandle **);
@@ -73,6 +78,7 @@ _Static_assert(offsetof(EfiSystemTable, bootServices) == 96, "EFI system table")
 _Static_assert(offsetof(EfiBootServices, freePool) == 72, "EFI FreePool");
 _Static_assert(offsetof(EfiBootServices, handleProtocol) == 152, "EFI HandleProtocol");
 _Static_assert(offsetof(EfiBootServices, loadImage) == 200, "EFI LoadImage");
+_Static_assert(offsetof(EfiBootServices, stall) == 248, "EFI Stall");
 _Static_assert(offsetof(EfiBootServices, setWatchdogTimer) == 256, "EFI SetWatchdogTimer");
 _Static_assert(offsetof(EfiBootServices, locateHandleBuffer) == 312, "EFI LocateHandleBuffer");
 _Static_assert(offsetof(EfiLoadedImage, device) == 24, "EFI loaded image");
@@ -85,7 +91,11 @@ static const EfiGuid pciGuid = {0x4cf5b200, 0x68b8, 0x4ca5, {0x9e, 0xec, 0xb2, 0
 
 /* Preserve a base relocation in the freestanding PE image. */
 static const EfiGuid *volatile loadedProtocol = &loadedGuid;
-static const Char16 trialPath[] = u"\\EFI\\TRIAL\\LIMINE.EFI";
+#ifdef ARCTICC_AB_SLOT_A
+static const Char16 loaderPath[] = u"\\EFI\\ACTIVE\\LIMINE.EFI";
+#else
+static const Char16 loaderPath[] = u"\\EFI\\TRIAL\\LIMINE.EFI";
+#endif
 static const uint8_t endNode[] = {0x7f, 0xff, 4, 0};
 static const EfiStatus aborted = UINT64_C(0x8000000000000015);
 
@@ -188,7 +198,7 @@ static size_t sataPathLength(const uint8_t *path)
     return 0;
 }
 
-static EfiStatus loadTrial(EfiBootServices *services, EfiHandle image, EfiHandle *child)
+static EfiStatus loadKernelLoader(EfiBootServices *services, EfiHandle image, EfiHandle *child)
 {
     void *protocol = NULL;
     if (services->handleProtocol(image, loadedProtocol, &protocol) || !protocol)
@@ -201,18 +211,18 @@ static EfiStatus loadTrial(EfiBootServices *services, EfiHandle image, EfiHandle
     size_t prefixLength = sataPathLength(volume);
     if (!prefixLength)
         return aborted;
-    uint8_t fullPath[devicePathBytes + 4 + sizeof trialPath];
+    uint8_t fullPath[devicePathBytes + 4 + sizeof loaderPath];
     for (size_t index = 0; index < prefixLength; ++index)
         fullPath[index] = volume[index];
     uint8_t *node = fullPath + prefixLength;
-    const size_t nodeLength = 4 + sizeof trialPath;
+    const size_t nodeLength = 4 + sizeof loaderPath;
     node[0] = 4;
     node[1] = 4;
     node[2] = (uint8_t)nodeLength;
     node[3] = (uint8_t)(nodeLength >> 8);
-    for (size_t index = 0; index < sizeof trialPath / sizeof trialPath[0]; ++index) {
-        node[4 + 2 * index] = (uint8_t)trialPath[index];
-        node[5 + 2 * index] = (uint8_t)(trialPath[index] >> 8);
+    for (size_t index = 0; index < sizeof loaderPath / sizeof loaderPath[0]; ++index) {
+        node[4 + 2 * index] = (uint8_t)loaderPath[index];
+        node[5 + 2 * index] = (uint8_t)(loaderPath[index] >> 8);
     }
     for (size_t index = 0; index < sizeof endNode; ++index)
         node[nodeLength + index] = endNode[index];
@@ -301,23 +311,83 @@ static int armWatchdog(Watchdog *watchdog)
     return 1;
 }
 
-EfiStatus EFIAPI efiMain(EfiHandle image, EfiSystemTable *system)
+#ifdef ARCTICC_INSTALLED_AB
+static EfiStatus startWithoutWatchdog(EfiBootServices *services, EfiHandle child)
 {
-    if (!qemuMachine())
-        return aborted;
+#ifdef ARCTICC_AB_SLOT_A
+    serialLine("ARCTICC AB STARTING STABLE WITHOUT HARDWARE WATCHDOG\r\n");
+    EfiStatus status = services->startImage(child, NULL, NULL);
+    return status ? status : aborted;
+#else
+    services->unloadImage(child);
+    return aborted;
+#endif
+}
 
-    EfiBootServices *services = system->bootServices;
-    Watchdog watchdog = {findWatchdog(services), 0, 0};
-    if (!watchdog.pci) {
+static EfiStatus startWithTco(EfiBootServices *services, EfiHandle child)
+{
+    ArcticcTco tco;
+    ArcticcTcoSaved saved;
+    if (!arcticc_tco_detect(&tco)) {
         serialLine("ARCTICC AB HARDWARE WATCHDOG NOT FOUND\r\n");
+        return startWithoutWatchdog(services, child);
+    }
+
+    int arm = services->setWatchdogTimer(0, 0, 0, NULL) ? 0 : arcticc_tco_arm(&tco, &saved);
+    if (arm > 0) {
+        unsigned initial = arcticc_tco_remaining(&tco);
+        if (services->stall(1250000) || !arcticc_tco_running(&tco) ||
+            arcticc_tco_remaining(&tco) >= initial) {
+            arm = arcticc_tco_restore(&tco, &saved) ? 0 : -1;
+        }
+    }
+    if (arm <= 0) {
+        serialLine("ARCTICC AB HARDWARE WATCHDOG ARM ERROR\r\n");
+        if (!arm)
+            return startWithoutWatchdog(services, child);
+        services->unloadImage(child);
         return aborted;
     }
 
+    arcticc_tco_ping(&tco);
+    serialLine("ARCTICC AB HARDWARE WATCHDOG ARMED\r\n");
+    EfiStatus status = services->startImage(child, NULL, NULL);
+    if (!arcticc_tco_restore(&tco, &saved))
+        serialLine("ARCTICC AB HARDWARE WATCHDOG DISARM ERROR\r\n");
+    return status ? status : aborted;
+}
+#endif
+
+EfiStatus EFIAPI efiMain(EfiHandle image, EfiSystemTable *system)
+{
+    int qemu = qemuMachine();
+#ifndef ARCTICC_INSTALLED_AB
+    if (!qemu)
+        return aborted;
+#endif
+
+    EfiBootServices *services = system->bootServices;
     EfiHandle child = NULL;
-    EfiStatus status = loadTrial(services, image, &child);
+    EfiStatus status = loadKernelLoader(services, image, &child);
     if (status || !child) {
-        serialLine("ARCTICC AB TRIAL EFI LOAD ERROR\r\n");
+        serialLine("ARCTICC AB KERNEL EFI LOAD ERROR\r\n");
         return status ? status : aborted;
+    }
+
+#ifdef ARCTICC_INSTALLED_AB
+    if (!qemu)
+        return startWithTco(services, child);
+#endif
+
+    Watchdog watchdog = {findWatchdog(services), 0, 0};
+    if (!watchdog.pci) {
+        serialLine("ARCTICC AB HARDWARE WATCHDOG NOT FOUND\r\n");
+#ifdef ARCTICC_INSTALLED_AB
+        return startWithoutWatchdog(services, child);
+#else
+        services->unloadImage(child);
+        return aborted;
+#endif
     }
 
     if (services->setWatchdogTimer(0, 0, 0, NULL) || !armWatchdog(&watchdog)) {

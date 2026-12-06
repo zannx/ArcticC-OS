@@ -52,11 +52,11 @@ Po vzpostavitvi omrežne povezave v Terminalu uporabite `update check` za primer
 
 Na združljivem navideznem disku A/B ukaz `update download` preveri novejšo izdajo in jo trajno pripravi za režo B. Po ponovnem zagonu zagonski program preveri zapis in zažene poskusno različico. Če različica potrdi zagon, ostane privzeta. Če potrditev manjka, se vrne na delujočo režo A. Kadar je B aktivna ali že čaka na poskusni zagon, je zaščitena pred prepisovanjem. `update discard` sprosti samo RAM.
 
-Zapis za režo B je vključen v razvojno gradnjo `Build-ArcticC-UefiWatchdogKernel.ps1 -Healthy` in je omejen na namenski navidezni SATA disk v QEMU. Običajna gradnja preneseno sliko hrani v RAM-u do ponovnega zagona.
+Zapis za režo B je vključen v razvojno gradnjo `Build-ArcticC-UefiWatchdogKernel.ps1 -Healthy`. Na voljo je v namenskem preizkusu QEMU in pri namestitvi z omogočenim watchdogom. Običajna gradnja preneseno sliko hrani v RAM-u do ponovnega zagona.
 
 ## Preizkus samodejne vrnitve na prejšnjo različico
 
-`scripts/ArcticC-UefiAb.c` je preizkusni zagonski program za QEMU. Na navideznem disku ohrani delujoči sistem v mestu A, ločeno zapiše sliko B in jo preveri s ponovnim branjem. Pred poskusom zagona B trajno zabeleži, da je bil poskus porabljen. Če manjka veljavna potrditev ali se poskus konča z resetom watchdog, izbere mesto A. Prekinjen zapis ali neveljavno stanje prav tako vodita v mesto A.
+`scripts/ArcticC-UefiAb.c` je zagonski program za namestitev A/B in preizkus v QEMU. Ohrani delujoči sistem v reži A, ločeno zapiše sliko B in jo preveri s ponovnim branjem. Pred poskusom zagona B trajno zabeleži, da je bil poskus porabljen. Če manjka veljavna potrditev ali se poskus konča s ponovnim zagonom zaradi watchdog-a, izbere režo A. Prekinjen zapis ali neveljavno stanje prav tako vodita v režo A.
 
 `scripts/ArcticC-UefiAbFailure.c` je namerno neuspešen zagonski program. Preveri, da lahko prebere sliko B, vklopi časovnik UEFI in obstane pred zagonom jedra. `scripts/Test-ArcticC-UefiAb.py` v enem izoliranem QEMU s 128 MiB RAM-a preveri trajni zapis B, samodejni ponovni zagon, nespremenjeno različico A in izvedbo procesa `pozdrav`. Uporabi samo navidezni disk s poskusno oznako.
 
@@ -67,6 +67,24 @@ Za preizkus po zagonu jedra zgradite še `scripts/ArcticC-UefiAbWatchdog.c` kot 
 Možnost `--release-tls` zažene tudi prenos izdaje prek lokalnega HTTPS strežnika, ki uporablja poti in preusmeritev GitHub Releases. Preizkus začne s prazno režo B in primerja zapis na navideznem disku s preneseno sliko. Za pripravo testnega potrdila v okolju s paketom `cryptography` zaženite `python scripts/arcticc_uefi_release_fixture.py build/release-tls`. Sliki A podajte `-Healthy -Version 0.1.1 -ReleaseFixtureTrust build/release-tls/trust.h`, sliko B pa zgradite z `-Healthy` in jo podajte preizkusu z `--candidate`. Dodajte `--release-tls build/release-tls --hardware-watchdog --active-version 0.1.1 --healthy-version 0.1.2`.
 
 Za gradnjo testne izdaje A/B za GitHub Releases uporabite `./build.ps1 -AbTestRelease`. Gradnja uporabi različico iz datoteke `VERSION` in pripravi sliko, manifest ter SHA-256. Testno izdajo objavite kot predizdajo. Za neposredni preizkus prenosa zgradite starejšo sliko A z `-Healthy -Version 0.1.2 -GitHubTestReleaseVersion 0.1.3` in preizkusu podajte `--github-release --hardware-watchdog --active-version 0.1.2 --healthy-version 0.1.3`. Kot `--candidate` podajte binarno datoteko javne predizdaje za primerjavo po prenosu. Poskusni stroj lahko vzpostavi TLS samo do GitHuba in njegovega strežnika za datoteke izdaj. Preverjanje potrdil TLS uporablja javne korenske certifikate v ArcticC OS.
+
+## Namestitev z watchdogom na notranji disk
+
+Nova namestitev A/B uporablja notranji SATA disk s 512-bajtnimi sektorji. Namestitveni program odpre pregled samo za branje. Po izbiri diska in vnosu potrditve ustvari GPT glede na kapaciteto diska, zapiše sistem A in pripravi ločeni območji za stanje zagona ter prenos slike B. Začetni sistem A na tem disku služi za obnovitev.
+
+Pripravite običajni `-Healthy` kernel in prevedite `ArcticC-UefiVirtualInstall.c` z `-DARCTICC_PHYSICAL_INSTALLER -DARCTICC_PROJECT_INSTALL -DARCTICC_AB_INSTALL`. Kot upravitelja uporabite `ArcticC-UefiAb.c`. `ArcticC-UefiAbWatchdog.c` prevedite z `-DARCTICC_INSTALLED_AB -DARCTICC_AB_SLOT_A` za A in z `-DARCTICC_INSTALLED_AB` za B. Paketu `Build-ArcticC-UefiVirtualMedia.py` podajte `--installer-menu` ter ustrezne datoteke za `--ab-manager`, `--ab-watchdog-a` in `--ab-watchdog-b`.
+
+Jedro osvežuje watchdog ob napredku namizja. Po uspešnem zagonu B z ukazom `shutdown /r /t 0` zabeležite urejen ponovni zagon. Ob zamrznitvi ali prekinitvi napajanja po zagonu B nadzornik izbere A. Ta vrnitev temelji tudi na zapisu na disku, ker lahko firmware pobriše podatek o vzroku zadnjega restarta. Fizična podpora je omejena na Intel Lynx Point-LP `8086:9c43`, kadar firmware omogoča watchdog. Na drugem podprtem namestitvenem disku se brez razpoložljivega watchdog-a zažene A.
+
+Za preizkus zgradite delujoče jedro A in ločeno jedro B z `-Healthy -HangAfterDesktopSeconds 24`. Namestilnik EFI za ta preizkus prevedite še z `-DARCTICC_AB_TRIAL_INSTALL`. Paketu podajte jedro A prek `--kernel` in jedro B prek `--ab-trial`.
+
+Skripti `Test-ArcticC-UefiAb.py` podajte nastalo sliko USB prek `--installed-usb` ter dodajte `--bundled-trial`, `--active` za jedro A, `--candidate` za jedro B in njuni različici prek `--active-version` in `--healthy-version`. Skripta v enem izoliranem QEMU z emuliranim watchdogom i6300esb preveri pregled, namestitev, odklop navideznega USB-ja, namerno zamrznitev B in vrnitev v A.
+
+### Fizični preizkus na ASUS-u
+
+**Uspešno, 6. decembra 2026.** Po poročilu uporabnika je na računalniku ASUS z notranjim diskom SATA `ST1000LM024 HN-M101MBB` (1 TB) testna različica B (`0.1.5`) namerno zamrznila. Računalnik se je samodejno ponovno zagnal z notranjega diska brez priklopljenega USB-ja. Ukaz `update status` je izpisal `0.1.4`, različico v reži A.
+
+SHA-256 testne slike B je `b835ed24459ff5ec5129821271397ebabe9e1d0fdaf1286798df386450540040`.
 
 ## Projektne datoteke na notranjem disku
 

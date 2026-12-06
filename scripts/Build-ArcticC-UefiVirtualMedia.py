@@ -3,7 +3,7 @@
 import argparse
 import hashlib
 from pathlib import Path
-from struct import pack_into
+from struct import pack_into, unpack_from
 from uuid import UUID, uuid4
 from zlib import crc32
 
@@ -31,6 +31,12 @@ PROJECT_SERIAL = "ARCTICC-PROJECT-QEMU"
 PROJECT_MARKER_LBA = 2
 PROJECT_MARKER = b"ARCTICC PRJ V1"
 PAYLOAD_MAGIC = b"ARCTICC UEFI VIRTUAL INSTALL V1"
+AB_PAYLOAD_MAGIC = b"ARCTICC UEFI AB INSTALL V1"
+AB_RELEASE_MAGIC = b"ARCTICC AB UP V1"
+AB_RELEASE_MIN_BYTES = 4096
+AB_RELEASE_MAX_BYTES = 8 * 1024 * 1024
+MULTIBOOT2_MAGIC = 0xE85250D6
+MULTIBOOT2_SEARCH_BYTES = 32768
 
 
 def gpt_header(current_lba, backup_lba, entries_lba, disk_id, entries_crc, last_usable):
@@ -241,43 +247,106 @@ def build_project_disk(kernel, loader, output):
     return path
 
 
-def build(kernel, loader, installer, output, export_payload=False, installer_menu=False):
+def build_trial_payload(kernel, active):
+    size = len(kernel)
+    if not AB_RELEASE_MIN_BYTES <= size <= AB_RELEASE_MAX_BYTES or kernel == active:
+        raise ValueError("The A/B trial requires a distinct kernel between 4 KiB and 8 MiB.")
+    header_limit = min(MULTIBOOT2_SEARCH_BYTES, size)
+    for offset in range(0, header_limit - 15, 8):
+        magic, architecture, length, checksum = unpack_from("<IIII", kernel, offset)
+        if (magic == MULTIBOOT2_MAGIC and architecture == 0 and length >= 24 and not length % 8 and
+                offset + length <= header_limit and (magic + architecture + length + checksum) % (1 << 32) == 0 and
+                unpack_from("<HHI", kernel, offset + length - 8) == (0, 0, 8)):
+            break
+    else:
+        raise ValueError("The A/B trial has no valid x86 Multiboot2 header.")
+
+    descriptor = bytearray(SECTOR)
+    pack_into("<16sIII32s", descriptor, 0, AB_RELEASE_MAGIC, size, size ^ 0xFFFFFFFF, crc32(kernel),
+              hashlib.sha256(kernel).digest())
+    pack_into("<I", descriptor, 60, crc32(descriptor[:60]))
+    return descriptor + kernel + bytes(-size % SECTOR)
+
+
+def build(kernel, loader, installer, output, export_payload=False, installer_menu=False, *, ab=None, ab_trial=None):
     if not kernel or b"\xd6\x50\x52\xe8" not in kernel[:32768]:
         raise ValueError("Expected an ArcticC Multiboot2 image.")
     if not loader.startswith(b"MZ") or not installer.startswith(b"MZ"):
         raise ValueError("Expected an EFI bootloader and installer.")
+    if ab_trial is not None and (ab is None or not installer_menu):
+        raise ValueError("The A/B trial requires the interactive A/B installer.")
+    trial = build_trial_payload(ab_trial, kernel) if ab_trial is not None else None
     config = (b"timeout: 0\nserial: yes\nverbose: yes\n\n"
               b"/ArcticC OS - Installed virtual disk\n"
               b"    protocol: multiboot2\n"
               b"    path: boot():/EFI/BOOT/ARCTICC.BIN\n"
               b"    resolution: 1024x768x32\n")
+    payload_magic = PAYLOAD_MAGIC
+    system_loader = loader
+    partition_end = BACKUP_START
+    root_files = ()
+    efi_directories = ()
+    boot_files = ((b"LIMINE~1CON", config, "limine.conf"), (b"ARCTICC BIN", kernel, None))
+    if ab is not None:
+        manager, watchdog_a, watchdog_b = ab
+        if not installer_menu or not all(application.startswith(b"MZ") for application in ab):
+            raise ValueError("The installed watchdog requires the interactive installer and three EFI applications.")
+        config_a = (config.replace(b"Installed virtual disk", b"Stable slot A")
+                    .replace(b"ARCTICC.BIN", b"SLOTA.BIN") + b"    cmdline: arcticc.ab=A\n")
+        config_b = (config.replace(b"Installed virtual disk", b"Trial slot B")
+                    .replace(b"ARCTICC.BIN", b"SLOTB.BIN") + b"    cmdline: arcticc.ab=B\n")
+        state = bytearray(SECTOR)
+        pack_into("<16sII", state, 0, b"ARCTICC AB V1", 0, 0xFFFFFFFF)
+        pack_into("<I", state, 24, crc32(state[:24]))
+        payload_magic = AB_PAYLOAD_MAGIC
+        system_loader = manager
+        partition_end = PROJECT_ESP_END
+        root_files = ((b"ABSTATE BIN", state, None),)
+        efi_directories = (
+            (b"ACTIVE     ", ((b"LIMINE  EFI", loader, None), (b"LIMINE~1CON", config_a, "limine.conf"))),
+            (b"TRIAL      ", ((b"LIMINE  EFI", loader, None), (b"LIMINE~1CON", config_b, "limine.conf"))),
+        )
+        boot_files = ((b"SLOTA   EFI", watchdog_a, None), (b"SLOTA   BIN", kernel, None),
+                      (b"SLOTB   EFI", watchdog_b, None))
+
     output.mkdir()
     target = output / "expected-sata.raw"
     live = output / "installer-usb.raw"
-    prefix_size = disk_image(target, b"ARCTICC OS ", 0x41524354, loader, boot_files=(
-        (b"LIMINE~1CON", config, "limine.conf"), (b"ARCTICC BIN", kernel, None)))
+    prefix_size = disk_image(target, b"ARCTICC OS ", 0x41524354, system_loader,
+                             root_files=root_files, boot_files=boot_files,
+                             efi_directories=efi_directories, partition_end=partition_end)
     with target.open("rb") as stream:
         prefix = stream.read(prefix_size)
         stream.seek(BACKUP_START * SECTOR)
         payload = prefix + stream.read()
     footer = bytearray(SECTOR)
-    pack_into("<32sQI", footer, 0, PAYLOAD_MAGIC, len(payload), crc32(payload))
+    pack_into("<32sQI", footer, 0, payload_magic, len(payload), crc32(payload))
     install = payload + footer
     usb_files = ((b"INSTALL IMG", install, None),)
+    installer_name = "INSTALL"
+    menu_title = "Pregled diska (samo branje)"
+    if trial is not None:
+        usb_files = ((b"ABINST  IMG", install, None), (b"ABTRIAL IMG", trial, None))
+        installer_name = "WATCHAB"
+        menu_title = "Preizkus A/B (najprej pregled)"
     if installer_menu:
-        menu = (b"timeout: 3\nremember_last_entry: no\ndefault_entry: 1\n\n"
-                b"/ArcticC - Pregled diska (samo branje)\n"
-                b"    protocol: efi\n    path: boot(1):/EFI/BOOT/INSTALL.EFI\n")
+        menu = ("timeout: 3\nremember_last_entry: no\ndefault_entry: 1\n\n"
+                f"/ArcticC - {menu_title}\n"
+                f"    protocol: efi\n    path: boot(1):/EFI/BOOT/{installer_name}.EFI\n").encode("ascii")
+        short_name = installer_name.encode("ascii").ljust(8, b" ") + b"EFI"
         disk_image(live, b"ARCTICC USB", 0x41524355, loader, root_files=usb_files, boot_files=(
-            (b"LIMINE~1CON", menu, "limine.conf"), (b"INSTALL EFI", installer, None)))
+            (b"LIMINE~1CON", menu, "limine.conf"), (short_name, installer, None)))
     else:
         disk_image(live, b"ARCTICC USB", 0x41524355, installer, root_files=usb_files)
     outputs = [live, target]
     if export_payload:
-        reference = output / "expected-install.img"
-        with reference.open("xb") as stream:
-            stream.write(install)
-        outputs.append(reference)
+        exports = (("ABINST.IMG", install), ("ABTRIAL.IMG", trial)) if trial is not None else (
+            ("expected-install.img", install),)
+        for name, contents in exports:
+            reference = output / name
+            with reference.open("xb") as stream:
+                stream.write(contents)
+            outputs.append(reference)
 
     for path in outputs:
         with path.open("rb") as stream:
@@ -292,9 +361,17 @@ def main():
     media.add_argument("--installer", type=Path)
     media.add_argument("--project-disk", action="store_true", help="Build an internal UEFI/SATA disk with a 128 MiB project partition.")
     parser.add_argument("--installer-menu", action="store_true", help="Chainload the interactive installer through Limine.")
-    parser.add_argument("--export-payload", action="store_true", help="Export an exact copy of INSTALL.IMG for verification.")
+    parser.add_argument("--export-payload", action="store_true", help="Export exact copies of the installer payload files.")
+    parser.add_argument("--ab-manager", type=Path, help="Install this A/B supervisor on the internal disk.")
+    parser.add_argument("--ab-watchdog-a", type=Path, help="EFI wrapper for the confirmed version.")
+    parser.add_argument("--ab-watchdog-b", type=Path, help="EFI wrapper for the candidate version.")
+    parser.add_argument("--ab-trial", type=Path, help="Stage this trial kernel at install time through WATCHAB.EFI.")
     parser.add_argument("--output", type=Path, required=True, help="New directory for the image files.")
     args = parser.parse_args()
+    ab = (args.ab_manager, args.ab_watchdog_a, args.ab_watchdog_b)
+    if (any(ab) or args.ab_trial is not None) and (not all(ab) or not args.installer or not args.installer_menu):
+        parser.error("The installed watchdog requires --ab-manager, --ab-watchdog-a, --ab-watchdog-b, "
+                     "--installer and --installer-menu.")
     try:
         if args.project_disk:
             if args.export_payload or args.installer_menu:
@@ -304,7 +381,9 @@ def main():
                 print(f"{hashlib.file_digest(stream, 'sha256').hexdigest()}  {path}")
         else:
             build(args.kernel.read_bytes(), args.loader.read_bytes(), args.installer.read_bytes(),
-                  args.output, args.export_payload, args.installer_menu)
+                  args.output, args.export_payload, args.installer_menu,
+                  ab=tuple(path.read_bytes() for path in ab) if all(ab) else None,
+                  ab_trial=args.ab_trial.read_bytes() if args.ab_trial is not None else None)
     except (OSError, ValueError) as error:
         parser.exit(1, f"{parser.prog}: {error}\n")
 

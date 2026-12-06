@@ -5,6 +5,9 @@
 #if defined(ARCTICC_PROJECT_INSTALL) && !defined(ARCTICC_PHYSICAL_INSTALLER)
 #error The project partition requires the interactive physical installer.
 #endif
+#if defined(ARCTICC_AB_TRIAL_INSTALL) && !defined(ARCTICC_AB_INSTALL)
+#error The recovery trial requires the interactive installed A/B layout.
+#endif
 
 #if defined(_WIN32)
 #define EFIAPI
@@ -152,11 +155,25 @@ enum {
     pciPath = 8
 };
 
+#if defined(ARCTICC_AB_TRIAL_INSTALL)
+#include "ArcticC-UefiAbTco.h"
+static const Char16 installPath[] = u"\\ABINST.IMG";
+static const Char16 trialPath[] = u"\\ABTRIAL.IMG";
+#else
 static const Char16 installPath[] = u"\\INSTALL.IMG";
+#endif
 #if !defined(ARCTICC_PHYSICAL_INSTALLER)
 static const uint8_t scratchSector[sectorBytes] = "ARCTICC UEFI VIRTUAL INSTALL TARGET V1\n";
 #endif
+#if defined(ARCTICC_AB_INSTALL)
+#if !defined(ARCTICC_PHYSICAL_INSTALLER) || !defined(ARCTICC_PROJECT_INSTALL)
+#error The installed A/B layout requires the physical project installer.
+#endif
+#include "ArcticC-UefiInstalledAb.h"
+static const uint8_t payloadMagic[32] = "ARCTICC UEFI AB INSTALL V1";
+#else
 static const uint8_t payloadMagic[32] = "ARCTICC UEFI VIRTUAL INSTALL V1";
+#endif
 
 typedef struct {
     EfiHandle handle;
@@ -177,12 +194,27 @@ typedef struct {
 #if defined(ARCTICC_PROJECT_INSTALL)
     uint8_t project[16];
 #endif
+#if defined(ARCTICC_AB_INSTALL)
+    uint8_t health[16], release[16];
+#endif
 } InstallationGuids;
+
+#if defined(ARCTICC_AB_TRIAL_INSTALL)
+typedef struct {
+    EfiFile *file;
+    uint64_t paddedBytes;
+    uint8_t descriptor[sectorBytes];
+} TrialPackage;
+#endif
 
 #if defined(ARCTICC_PHYSICAL_INSTALLER)
 enum {
     physicalEspFirstLba = 2048,
+#if defined(ARCTICC_AB_INSTALL)
+    physicalEspLastLba = ArcticcInstalledAbReleaseLba - 1,
+#else
     physicalEspLastLba = backupLba - 1,
+#endif
     physicalTargetLimit = 8
 };
 
@@ -199,7 +231,29 @@ static const EfiGuid projectPartitionType = {
 static const Char16 projectPartitionName[] = u"ArcticC Project";
 #endif
 
+#if defined(ARCTICC_AB_INSTALL)
+_Static_assert((unsigned)ArcticcInstalledAbHealthLba >= primarySectors &&
+               ArcticcInstalledAbIdentityLba == ArcticcInstalledAbHealthLba + 1 &&
+               (unsigned)ArcticcInstalledAbIdentityLba < physicalEspFirstLba &&
+               (unsigned)physicalEspFirstLba == (unsigned)ArcticcInstalledAbEspStart,
+               "A/B health partition must fit between GPT and ESP");
+_Static_assert(ArcticcInstalledAbReleaseLba == physicalEspLastLba + 1 &&
+               ArcticcInstalledAbReleaseLba + ArcticcInstalledAbReleaseMaxBytes / sectorBytes <=
+                   ArcticcInstalledAbReleaseLast &&
+               ArcticcInstalledAbReleaseLast + 1 == projectStartLba &&
+               (unsigned)projectLastLba == (unsigned)ArcticcInstalledAbProjectLast &&
+               minimumTargetLastLba + 1 == ArcticcInstalledAbMinDiskSectors,
+               "A/B release partition must fit between ESP and project");
+#endif
+
 static int physicalSerial;
+#if defined(ARCTICC_AB_TRIAL_INSTALL)
+static int trialHardwareAvailable(void)
+{
+    ArcticcTco watchdog;
+    return physicalSerial || arcticc_tco_detect(&watchdog);
+}
+#endif
 #endif
 
 #if !defined(ARCTICC_PROJECT_INSTALL)
@@ -357,15 +411,22 @@ static int readCpuRandom(uint8_t *bytes, unsigned size)
 
 static int distinctGuids(const InstallationGuids *guids)
 {
-    if (zeroBytes(guids->disk, 16) || zeroBytes(guids->partition, 16) ||
-        equalBytes(guids->disk, guids->partition, 16))
-        return 0;
+    const uint8_t *identifiers[] = {guids->disk, guids->partition,
 #if defined(ARCTICC_PROJECT_INSTALL)
-    return !zeroBytes(guids->project, 16) && !equalBytes(guids->disk, guids->project, 16) &&
-           !equalBytes(guids->partition, guids->project, 16);
-#else
-    return 1;
+        guids->project,
 #endif
+#if defined(ARCTICC_AB_INSTALL)
+        guids->health, guids->release,
+#endif
+    };
+    for (unsigned index = 0; index < sizeof identifiers / sizeof identifiers[0]; ++index) {
+        if (zeroBytes(identifiers[index], 16))
+            return 0;
+        for (unsigned earlier = 0; earlier < index; ++earlier)
+            if (equalBytes(identifiers[index], identifiers[earlier], 16))
+                return 0;
+    }
+    return 1;
 }
 
 static void setVersion4(uint8_t *guid)
@@ -393,6 +454,10 @@ static int freshGuids(EfiBootServices *services, InstallationGuids *guids)
     setVersion4(guids->partition);
 #if defined(ARCTICC_PROJECT_INSTALL)
     setVersion4(guids->project);
+#endif
+#if defined(ARCTICC_AB_INSTALL)
+    setVersion4(guids->health);
+    setVersion4(guids->release);
 #endif
     return distinctGuids(guids);
 }
@@ -595,6 +660,12 @@ static int probeTarget(EfiBootServices *services, EfiHandle source, EfiHandle ha
 #if defined(ARCTICC_PHYSICAL_INSTALLER)
     if (!ataText(buffer, 54, 40, target->model) || !ataText(buffer, 20, 20, target->serial))
         return 0;
+#if defined(ARCTICC_AB_TRIAL_INSTALL)
+    /* This diagnostic USB is for the verified target, even on a host with multiple SATA disks. */
+    if (!sameText(target->model, "ST1000LM024 HN-M101MBB") ||
+        (targetLastLba + 1) * sectorBytes != UINT64_C(1000204886016))
+        return 0;
+#endif
 #if defined(ARCTICC_PROJECT_INSTALL)
     for (unsigned index = 0; index < sizeof target->ataSerial; ++index)
         target->ataSerial[index] = buffer[20 + (index ^ 1u)];
@@ -693,7 +764,7 @@ static EfiHandle usbSource(EfiBootServices *services, EfiHandle image)
     return device;
 }
 
-static EfiFile *openPayload(EfiBootServices *services, EfiHandle device)
+static EfiFile *openPayload(EfiBootServices *services, EfiHandle device, const Char16 *path)
 {
     void *protocol = 0;
     if (!device || services->handleProtocol(device, &fileSystemGuid, &protocol) || !protocol)
@@ -702,7 +773,7 @@ static EfiFile *openPayload(EfiBootServices *services, EfiHandle device)
     EfiFile *root = 0, *file = 0;
     if (fileSystem->openVolume(fileSystem, &root) || !root)
         return 0;
-    EfiStatus status = root->open(root, &file, installPath, 1, 0);
+    EfiStatus status = root->open(root, &file, path, 1, 0);
     root->close(root);
     return status ? 0 : file;
 }
@@ -719,6 +790,54 @@ static int transferBlock(Target target, uint64_t lba, EfiSize bytes, const uint8
 #include "ArcticC-UefiProjectPartition.h"
 #endif
 
+#if defined(ARCTICC_AB_INSTALL)
+static void buildAbEntry(uint8_t *entry, const uint8_t *type, const uint8_t *id, uint64_t first,
+                         uint64_t last, const Char16 *name, EfiSize nameBytes)
+{
+    projectZero(entry, 128);
+    projectCopy(entry, type, 16);
+    projectCopy(entry + 16, id, 16);
+    storeLittle64(entry + 32, first);
+    storeLittle64(entry + 40, last);
+    projectCopy(entry + 56, name, nameBytes);
+}
+
+static void buildAbEntries(uint8_t *table, const InstallationGuids *guids)
+{
+    static const uint8_t healthType[16] = ARCTICC_INSTALLED_AB_HEALTH_TYPE;
+    static const uint8_t releaseType[16] = ARCTICC_INSTALLED_AB_RELEASE_TYPE;
+    static const Char16 healthName[] = u"ArcticC Health";
+    static const Char16 releaseName[] = u"ArcticC Update";
+    buildAbEntry(table + ArcticcInstalledAbHealthPartitionIndex * 128, healthType, guids->health,
+                 ArcticcInstalledAbHealthLba, ArcticcInstalledAbIdentityLba, healthName, sizeof healthName);
+    buildAbEntry(table + ArcticcInstalledAbReleasePartitionIndex * 128, releaseType, guids->release,
+                 ArcticcInstalledAbReleaseLba, ArcticcInstalledAbReleaseLast, releaseName, sizeof releaseName);
+}
+
+static int prepareAbPartitions(Target target, const InstallationGuids *guids, uint8_t *buffer,
+                               uint8_t *readBack)
+{
+    static const uint8_t identityMagic[] = ARCTICC_INSTALLED_AB_MAGIC;
+    _Static_assert(sizeof identityMagic - 1 == 16, "A/B identity magic length");
+    projectZero(buffer, 2 * sectorBytes);
+    /* A zero release descriptor invalidates any stale image from a prior installation. */
+    if (!transferBlock(target, ArcticcInstalledAbReleaseLba, sectorBytes, buffer, 0))
+        return 0;
+
+    uint8_t *identity = buffer + sectorBytes;
+    projectCopy(identity, identityMagic, sizeof identityMagic - 1);
+    projectCopy(identity + ArcticcInstalledAbDiskGuidOffset, guids->disk, 16);
+    projectCopy(identity + ArcticcInstalledAbEspGuidOffset, guids->partition, 16);
+    projectCopy(identity + ArcticcInstalledAbAtaSerialOffset, target.ataSerial, sizeof target.ataSerial);
+    storeLittle32(identity + ArcticcInstalledAbCrcOffset,
+                  ~crc32Update(UINT32_MAX, identity, ArcticcInstalledAbCrcOffset));
+    return transferBlock(target, ArcticcInstalledAbHealthLba, 2 * sectorBytes, buffer, 0) &&
+           !target.io->flushBlocks(target.io) &&
+           transferBlock(target, ArcticcInstalledAbHealthLba, 2 * sectorBytes, buffer, readBack) &&
+           transferBlock(target, ArcticcInstalledAbReleaseLba, sectorBytes, buffer, readBack);
+}
+#endif
+
 static int transfer(EfiFile *file, Target target, uint64_t offset, uint64_t lba, uint64_t remaining,
                     uint8_t *buffer, uint8_t *readBack)
 {
@@ -732,6 +851,69 @@ static int transfer(EfiFile *file, Target target, uint64_t offset, uint64_t lba,
     }
     return 1;
 }
+
+#if defined(ARCTICC_AB_TRIAL_INSTALL)
+static int validTrial(TrialPackage *trial, uint8_t *buffer)
+{
+    static const uint8_t magic[] = "ARCTICC AB UP V1";
+    _Static_assert(sizeof magic - 1 == 16, "release descriptor magic length");
+    uint64_t fileBytes;
+    if (trial->file->setPosition(trial->file, UINT64_MAX) || trial->file->getPosition(trial->file, &fileBytes) ||
+        !readAt(trial->file, 0, sectorBytes, trial->descriptor))
+        return 0;
+    const uint8_t *descriptor = trial->descriptor;
+    const uint32_t size = little32(descriptor + 16);
+    if (!equalBytes(descriptor, magic, sizeof magic - 1) || size < 4096 || size > ArcticcInstalledAbReleaseMaxBytes ||
+        little32(descriptor + 20) != ~size || zeroBytes(descriptor + 28, 16) ||
+        little32(descriptor + 60) != ~crc32Update(UINT32_MAX, descriptor, 60) ||
+        !zeroBytes(descriptor + 64, sectorBytes - 64))
+        return 0;
+
+    trial->paddedBytes = ((uint64_t)size + sectorBytes - 1) / sectorBytes * sectorBytes;
+    if (fileBytes != sectorBytes + trial->paddedBytes)
+        return 0;
+    uint32_t crc = UINT32_MAX;
+    for (uint64_t offset = 0; offset < trial->paddedBytes;) {
+        EfiSize bytes = trial->paddedBytes - offset < chunkBytes ? trial->paddedBytes - offset : chunkBytes;
+        if (!readAt(trial->file, sectorBytes + offset, bytes, buffer))
+            return 0;
+        EfiSize kernelBytes = size - offset < bytes ? size - offset : bytes;
+        if (!zeroBytes(buffer + kernelBytes, bytes - kernelBytes))
+            return 0;
+        crc = crc32Update(crc, buffer, kernelBytes);
+        offset += bytes;
+    }
+    return ~crc == little32(descriptor + 24);
+}
+
+static int prepareTrial(Target target, const TrialPackage *trial, uint8_t *buffer, uint8_t *readBack)
+{
+    const uint64_t firstLba = ArcticcInstalledAbReleaseLba + 1;
+    const uint32_t size = little32(trial->descriptor + 16);
+    if (!transfer(trial->file, target, sectorBytes, firstLba, trial->paddedBytes, buffer, 0) ||
+        target.io->flushBlocks(target.io))
+        return 0;
+
+    /* Verify the persisted copy before enabling the trial. The boot manager also verifies SHA-256. */
+    uint32_t crc = UINT32_MAX;
+    for (uint64_t offset = 0; offset < trial->paddedBytes;) {
+        EfiSize bytes = trial->paddedBytes - offset < chunkBytes ? trial->paddedBytes - offset : chunkBytes;
+        if (target.io->readBlocks(target.io, target.mediaId, firstLba + offset / sectorBytes, bytes, readBack))
+            return 0;
+        EfiSize kernelBytes = size - offset < bytes ? size - offset : bytes;
+        if (!zeroBytes(readBack + kernelBytes, bytes - kernelBytes))
+            return 0;
+        crc = crc32Update(crc, readBack, kernelBytes);
+        offset += bytes;
+    }
+    if (~crc != little32(trial->descriptor + 24))
+        return 0;
+    projectCopy(buffer, trial->descriptor, sectorBytes);
+    return transferBlock(target, ArcticcInstalledAbReleaseLba, sectorBytes, buffer, 0) &&
+           !target.io->flushBlocks(target.io) &&
+           transferBlock(target, ArcticcInstalledAbReleaseLba, sectorBytes, buffer, readBack);
+}
+#endif
 
 /* Relocate the backup and grow the usable range, preserving the template ESP and table CRC. */
 static void relocateHeader(uint8_t *header, uint64_t at, uint64_t other, uint64_t entries,
@@ -771,6 +953,9 @@ static int transferGpt(EfiFile *file, Target target, uint64_t prefixBytes, GptRe
 #if defined(ARCTICC_PROJECT_INSTALL)
         buildProjectEntry(table + 128, guids);
 #endif
+#if defined(ARCTICC_AB_INSTALL)
+        buildAbEntries(table, guids);
+#endif
         storeLittle32(header + 88, ~crc32Update(UINT32_MAX, table, tableSectors * sectorBytes));
     }
     if (region == primaryGpt)
@@ -784,11 +969,15 @@ static int transferGpt(EfiFile *file, Target target, uint64_t prefixBytes, GptRe
 
 static int zeroUnusedEsp(Target target, uint64_t lba, uint8_t *zeros, uint8_t *readBack)
 {
-    /* The template ESP ends one block before the template backup GPT. */
+#if defined(ARCTICC_AB_INSTALL)
+    const uint64_t endLba = physicalEspLastLba + 1;
+#else
+    const uint64_t endLba = backupLba;
+#endif
     for (unsigned index = 0; index < chunkBytes; ++index)
         zeros[index] = 0;
-    while (lba < backupLba) {
-        uint64_t remaining = (backupLba - lba) * sectorBytes;
+    while (lba < endLba) {
+        uint64_t remaining = (endLba - lba) * sectorBytes;
         EfiSize bytes = remaining < chunkBytes ? remaining : chunkBytes;
         if (!transferBlock(target, lba, bytes, zeros, readBack))
             return 0;
@@ -798,6 +987,9 @@ static int zeroUnusedEsp(Target target, uint64_t lba, uint8_t *zeros, uint8_t *r
 }
 
 static const char *writeImage(EfiFile *file, uint64_t prefixBytes, Target target,
+#if defined(ARCTICC_AB_TRIAL_INSTALL)
+                              const TrialPackage *trial,
+#endif
                               const InstallationGuids *guids, uint8_t *buffer, uint8_t *readBack)
 {
     const uint64_t primaryBytes = primarySectors * sectorBytes;
@@ -815,6 +1007,14 @@ static const char *writeImage(EfiFile *file, uint64_t prefixBytes, Target target
         !zeroUnusedEsp(target, prefixBytes / sectorBytes, buffer, readBack) ||
         !writeProjectPartition(target, guids, buffer, readBack))
         return "ESP or project partition read-back did not match.";
+#endif
+#if defined(ARCTICC_AB_INSTALL)
+    if (!prepareAbPartitions(target, guids, buffer, readBack))
+        return "watchdog partition preparation or read-back failed.";
+#endif
+#if defined(ARCTICC_AB_TRIAL_INSTALL)
+    if (!prepareTrial(target, trial, buffer, readBack))
+        return "watchdog trial staging or read-back failed.";
 #endif
     /* Commit the tables after preparing the new partitions. */
     if (!transferGpt(file, target, prefixBytes, backupGpt, guids, buffer, 0) ||
@@ -847,9 +1047,15 @@ static const char *physicalInstall(EfiSystemTable *system, EfiHandle source,
     if (!selected)
         return 0;
 
-    EfiFile *file = openPayload(services, source);
+    EfiFile *file = openPayload(services, source, installPath);
+#if defined(ARCTICC_AB_TRIAL_INSTALL)
+    if (!file)
+        return "USB payload ABINST.IMG unavailable.";
+    TrialPackage trial = {.file = openPayload(services, source, trialPath)};
+#else
     if (!file)
         return "USB payload INSTALL.IMG unavailable.";
+#endif
 
     uint64_t prefixBytes;
     InstallationGuids guids = {0};
@@ -857,12 +1063,26 @@ static const char *physicalInstall(EfiSystemTable *system, EfiHandle source,
     const char *failure;
     if (!validPayload(file, &prefixBytes, buffer, readBack))
         failure = "invalid GPT or payload.";
+#if defined(ARCTICC_AB_TRIAL_INSTALL)
+    else if (!trialHardwareAvailable())
+        failure = "the Intel watchdog is unavailable.";
+    else if (!trial.file || !validTrial(&trial, buffer))
+        failure = "missing or invalid ABTRIAL.IMG.";
+#endif
     else if (!freshGuids(services, &guids))
         failure = "could not generate unique disk identifiers.";
     else if (!probeTarget(services, source, selected->handle, &checked, buffer) || !sameDisk(selected, &checked))
         failure = "selected disk changed.";
     else
-        failure = writeImage(file, prefixBytes, checked, &guids, buffer, readBack);
+        failure = writeImage(file, prefixBytes, checked,
+#if defined(ARCTICC_AB_TRIAL_INSTALL)
+                             &trial,
+#endif
+                             &guids, buffer, readBack);
+#if defined(ARCTICC_AB_TRIAL_INSTALL)
+    if (trial.file)
+        trial.file->close(trial.file);
+#endif
     file->close(file);
 
     *installed = failure == 0;
@@ -923,7 +1143,7 @@ EfiStatus EFIAPI efiMain(EfiHandle image, EfiSystemTable *system)
     }
     configureSerial();
     report(system, 1, "ARCTICC UEFI INSTALL START\r\n");
-    EfiFile *file = openPayload(services, source);
+    EfiFile *file = openPayload(services, source, installPath);
     failure = "USB payload INSTALL.IMG unavailable.";
     if (file) {
         failure = "buffer allocation failed.";
@@ -957,6 +1177,10 @@ EfiStatus EFIAPI efiMain(EfiHandle image, EfiSystemTable *system)
 #if defined(ARCTICC_PHYSICAL_INSTALLER)
     EfiUiKey key;
     report(system, physicalSerial, "Namestitev je preverjena. Odstrani USB in ponovno zazeni racunalnik.\r\n");
+#if defined(ARCTICC_AB_TRIAL_INSTALL)
+    report(system, physicalSerial, "Prvi zagon preizkusi B. Priblizno 24 sekund po prikazu namizja B zamrzne.\r\n");
+    report(system, physicalSerial, "Watchdog naj nato sam znova zazene sistem A z notranjega diska.\r\n");
+#endif
     report(system, physicalSerial, "Enter vrne v zagonski meni.\r\n");
     while (uiReadKey(system, &key) && key.character != '\r' && !uiEscape(key)) {
     }

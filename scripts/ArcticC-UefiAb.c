@@ -1,6 +1,8 @@
-/* QEMU-only UEFI prototype for staging a second ArcticC version and rolling back. */
+/* UEFI boot supervisor for the installed A/B layout and the original QEMU fixture. */
 #include <stddef.h>
 #include <stdint.h>
+#include "ArcticC-UefiInstalledAb.h"
+#include "ArcticC-UefiAbTco.h"
 
 #if defined(_WIN32)
 #define EFIAPI
@@ -171,14 +173,20 @@ enum {
 };
 _Static_assert(releasePayloadLba + maxReleaseBytes / recordBytes <= fixtureLastLba - 32,
                "release payload must end before backup GPT");
+_Static_assert(healthLba == (int)ArcticcInstalledAbHealthLba &&
+               releaseHeaderLba == (int)ArcticcInstalledAbReleaseLba &&
+               maxReleaseBytes == (int)ArcticcInstalledAbReleaseMaxBytes &&
+               releasePayloadLba + maxReleaseBytes / recordBytes - 1 <= ArcticcInstalledAbReleaseLast,
+               "the installed mailboxes must contain all raw writes");
 enum { stateFactory, stateReady, stateAttempted, stateStaging, stateAccepted, stateInvalid };
-enum { healthPrepared, healthArmed, healthConfirmed, healthAbsent, healthInvalid };
+enum { healthPrepared, healthArmed, healthConfirmed, healthClean, healthAbsent, healthInvalid };
 enum {
     byProtocol = 2, pciUint16 = 1, pciUint32 = 2, pciAttributeGet = 0, pciAttributeEnable = 2,
     pciAttributeDisable = 3, pciMemory = 0x200, watchdogPciId = 0x25ab8086, watchdogReload = 0x0c
 };
 
 static _Alignas(4096) uint8_t bufferA[chunkBytes], bufferB[chunkBytes];
+static int serialEnabled;
 
 typedef struct {
     const uint8_t *devicePath;
@@ -188,6 +196,7 @@ typedef struct {
     uint32_t mediaId;
     int healthArea;
     int releaseArea;
+    int installed;
 } Volume;
 
 typedef struct {
@@ -239,6 +248,8 @@ static void configureSerial(void)
 
 static void logLine(const char *text)
 {
+    if (!serialEnabled)
+        return;
     for (; *text; ++text) {
         unsigned attempts = 100000;
         while (attempts && !(inByte(0x3fd) & 0x20))
@@ -444,6 +455,91 @@ static int ataFieldMatches(const uint8_t *identify, unsigned start, unsigned cou
     return 1;
 }
 
+static int installedGptHeader(const uint8_t *header, const uint8_t *table, uint64_t lba,
+                              uint64_t peer, uint64_t tableLba, uint64_t last)
+{
+    static const uint8_t zeros[4] = {0};
+    uint32_t crc = crcUpdate(UINT32_MAX, header, 16);
+    crc = crcUpdate(crc, zeros, sizeof zeros);
+    crc = ~crcUpdate(crc, header + 20, 72);
+    return equalBytes(header, "EFI PART", 8) && get32(header + 8) == 0x10000 &&
+           get32(header + 12) == 92 && get32(header + 16) == crc && !get32(header + 20) &&
+           get64(header + 24) == lba && get64(header + 32) == peer &&
+           get64(header + 40) == 34 && get64(header + 48) == last - 33 &&
+           !zeroBytes(header + 56, 16) && get64(header + 72) == tableLba &&
+           get32(header + 80) == 128 && get32(header + 84) == 128 &&
+           get32(header + 88) == crc32(table, chunkBytes);
+}
+
+static int installedEntry(const uint8_t *entry, const uint8_t *type, uint64_t first, uint64_t last)
+{
+    return equalBytes(entry, type, 16) && !zeroBytes(entry + 16, 16) &&
+           get64(entry + 32) == first && get64(entry + 40) == last;
+}
+
+static int installedVolume(const Volume *volume, const uint8_t *partitionNode, const uint8_t *identify)
+{
+    static const uint8_t espType[16] = {0x28, 0x73, 0x2a, 0xc1, 0x1f, 0xf8, 0xd2, 0x11,
+                                        0xba, 0x4b, 0x00, 0xa0, 0xc9, 0x3e, 0xc9, 0x3b};
+    static const uint8_t projectType[16] = {0xa2, 0xa0, 0xd0, 0xeb, 0xe5, 0xb9, 0x33, 0x44,
+                                            0x87, 0xc0, 0x68, 0xb6, 0xb7, 0x26, 0x99, 0xc7};
+    static const uint8_t healthType[16] = ARCTICC_INSTALLED_AB_HEALTH_TYPE;
+    static const uint8_t releaseType[16] = ARCTICC_INSTALLED_AB_RELEASE_TYPE;
+    static const uint8_t identityMagic[] = ARCTICC_INSTALLED_AB_MAGIC;
+    const EfiBlockMedia *media = volume->disk->media;
+    const uint64_t last = media->lastBlock;
+    if (last < ArcticcInstalledAbMinDiskSectors - 1 || last >= UINT32_MAX ||
+        partitionNode[40] != 2 || partitionNode[41] != 2 || get32(partitionNode + 4) != 1 ||
+        get64(partitionNode + 8) != ArcticcInstalledAbEspStart ||
+        get64(partitionNode + 16) != ArcticcInstalledAbReleaseLba - ArcticcInstalledAbEspStart ||
+        !volume->disk->readBlocks || !volume->disk->writeBlocks ||
+        (media->ioAlign && ((uintptr_t)bufferA % media->ioAlign || (uintptr_t)bufferB % media->ioAlign)))
+        return 0;
+
+    uint8_t serial[20];
+    int meaningful = 0;
+    for (unsigned index = 0; index < sizeof serial; ++index) {
+        uint8_t byte = identify[20 + (index ^ 1u)];
+        if (byte < ' ' || byte > '~')
+            return 0;
+        meaningful |= byte != ' ';
+        serial[index] = byte;
+    }
+    if (!meaningful)
+        return 0;
+
+    EfiBlockIo *disk = volume->disk;
+    const uint32_t id = volume->mediaId;
+    if (disk->readBlocks(disk, id, 2, chunkBytes, bufferA) ||
+        disk->readBlocks(disk, id, 1, recordBytes, bufferB) ||
+        !installedGptHeader(bufferB, bufferA, 1, last, 2, last) ||
+        !installedEntry(bufferA, espType, ArcticcInstalledAbEspStart, ArcticcInstalledAbReleaseLba - 1) ||
+        !equalBytes(bufferA + 16, partitionNode + 24, 16) ||
+        !installedEntry(bufferA + 128, projectType, ArcticcInstalledAbProjectStart, ArcticcInstalledAbProjectLast) ||
+        !installedEntry(bufferA + 128 * ArcticcInstalledAbHealthPartitionIndex, healthType,
+                        ArcticcInstalledAbHealthLba, ArcticcInstalledAbIdentityLba) ||
+        !installedEntry(bufferA + 128 * ArcticcInstalledAbReleasePartitionIndex, releaseType,
+                        ArcticcInstalledAbReleaseLba, ArcticcInstalledAbReleaseLast) ||
+        !zeroBytes(bufferA + 512, chunkBytes - 512))
+        return 0;
+
+    uint8_t diskGuid[16];
+    copyBytes(diskGuid, bufferB + 56, sizeof diskGuid);
+    if (disk->readBlocks(disk, id, last - 32, chunkBytes, bufferB) ||
+        !equalBytes(bufferA, bufferB, chunkBytes) ||
+        disk->readBlocks(disk, id, last, recordBytes, bufferB) ||
+        !installedGptHeader(bufferB, bufferA, last, 1, last - 32, last) ||
+        !equalBytes(bufferB + 56, diskGuid, sizeof diskGuid) ||
+        disk->readBlocks(disk, id, ArcticcInstalledAbIdentityLba, recordBytes, bufferB))
+        return 0;
+    return equalBytes(bufferB, identityMagic, sizeof identityMagic - 1) &&
+           equalBytes(bufferB + ArcticcInstalledAbDiskGuidOffset, diskGuid, sizeof diskGuid) &&
+           equalBytes(bufferB + ArcticcInstalledAbEspGuidOffset, partitionNode + 24, 16) &&
+           equalBytes(bufferB + ArcticcInstalledAbAtaSerialOffset, serial, sizeof serial) &&
+           get32(bufferB + ArcticcInstalledAbCrcOffset) == crc32(bufferB, ArcticcInstalledAbCrcOffset) &&
+           zeroBytes(bufferB + ArcticcInstalledAbIdentityBytes, recordBytes - ArcticcInstalledAbIdentityBytes);
+}
+
 static int openVolume(EfiBootServices *services, EfiHandle image, Volume *volume)
 {
     void *protocol = 0;
@@ -476,14 +572,22 @@ static int openVolume(EfiBootServices *services, EfiHandle image, Volume *volume
     EfiDiskInfo *identify = protocol;
     uint32_t length = recordBytes;
     if (!equalBytes(&identify->interface, &ahciGuid, sizeof ahciGuid) || !identify->identify ||
-        identify->identify(identify, bufferA, &length) || length != recordBytes ||
-        !ataFieldMatches(bufferA, 20, 20, "ARCTICC-UEFI-TEST") ||
-        !ataFieldMatches(bufferA, 54, 40, "QEMU HARDDISK"))
+        identify->identify(identify, bufferA, &length) || length != recordBytes)
         return 0;
     const uint8_t *partitionNode = volume->devicePath + diskLength;
-    volume->healthArea = partitionNode[40] == 2 && partitionNode[41] == 2 &&
-                         get32(partitionNode + 4) == 1 && get64(partitionNode + 8) == fixturePartitionLba;
-    volume->releaseArea = volume->healthArea && get64(partitionNode + 16) == releaseHeaderLba - fixturePartitionLba;
+    int fixture = serialEnabled && media->lastBlock == fixtureLastLba &&
+                  ataFieldMatches(bufferA, 20, 20, "ARCTICC-UEFI-TEST") &&
+                  ataFieldMatches(bufferA, 54, 40, "QEMU HARDDISK");
+    if (fixture) {
+        volume->healthArea = partitionNode[40] == 2 && partitionNode[41] == 2 &&
+                             get32(partitionNode + 4) == 1 && get64(partitionNode + 8) == fixturePartitionLba;
+        volume->releaseArea = volume->healthArea && get64(partitionNode + 16) == releaseHeaderLba - fixturePartitionLba;
+    } else {
+        volume->installed = installedVolume(volume, partitionNode, bufferA);
+        if (!volume->installed)
+            return 0;
+        volume->healthArea = volume->releaseArea = 1;
+    }
     if (services->handleProtocol(partition, &fileSystemGuid, &protocol) || !protocol)
         return 0;
     EfiSimpleFileSystem *fileSystem = protocol;
@@ -548,7 +652,8 @@ static int healthMediaAvailable(const Volume *volume)
     const EfiBlockMedia *media = volume->disk->media;
     return volume->healthArea && media && media->present && !media->removable && !media->logicalPartition &&
            !media->readOnly && media->mediaId == volume->mediaId && media->blockSize == recordBytes &&
-           media->lastBlock == fixtureLastLba && volume->disk->readBlocks && volume->disk->writeBlocks &&
+           (volume->installed || media->lastBlock == fixtureLastLba) &&
+           volume->disk->readBlocks && volume->disk->writeBlocks &&
            volume->disk->flushBlocks &&
            (!media->ioAlign || (!((uintptr_t)bufferA % media->ioAlign) && !((uintptr_t)bufferB % media->ioAlign)));
 }
@@ -564,7 +669,8 @@ static HealthRecord readHealth(const Volume *volume)
         return result;
     }
     uint32_t phase = get32(bufferA + 16);
-    if (!equalBytes(bufferA, healthMagic, sizeof healthMagic - 1) || phase > healthConfirmed ||
+    unsigned maxPhase = volume->installed ? healthClean : healthConfirmed;
+    if (!equalBytes(bufferA, healthMagic, sizeof healthMagic - 1) || phase > maxPhase ||
         get32(bufferA + 20) != ~phase || get32(bufferA + 40) != crc32(bufferA, 40) ||
         !zeroBytes(bufferA + 44, recordBytes - 44))
         return result;
@@ -588,6 +694,13 @@ static int armHealth(const Volume *volume, const HealthRecord *prepared)
 {
     HealthRecord current = readHealth(volume);
     return current.phase == healthPrepared && equalBytes(current.nonce, prepared->nonce, sizeof current.nonce) &&
+           writeHealth(volume, healthArmed);
+}
+
+static int rearmHealth(const Volume *volume, const HealthRecord *previous)
+{
+    HealthRecord current = readHealth(volume);
+    return current.phase == previous->phase && equalBytes(current.nonce, previous->nonce, sizeof current.nonce) &&
            writeHealth(volume, healthArmed);
 }
 
@@ -620,9 +733,10 @@ static ReleaseRecord readRelease(const Volume *volume)
     return result;
 }
 
-static int newRelease(const ReleaseRecord *release, unsigned phase, const HealthRecord *health)
+static int newRelease(const Volume *volume, const ReleaseRecord *release, unsigned phase, const HealthRecord *health)
 {
-    if (!release->size || health->phase == healthConfirmed || health->phase == healthInvalid ||
+    if (!release->size || health->phase == healthClean || health->phase == healthInvalid ||
+        (health->phase == healthConfirmed && (!volume->installed || phase != stateStaging)) ||
         (phase != stateFactory && phase != stateAttempted && phase != stateStaging))
         return 0;
     return health->phase == healthAbsent || !equalBytes(release->sha256, health->nonce, sizeof health->nonce) ||
@@ -632,6 +746,10 @@ static int newRelease(const ReleaseRecord *release, unsigned phase, const Health
 /* A watchdog reset can occur after B writes its acknowledgment but before it disarms the timer. */
 static int watchdogDidNotReset(EfiBootServices *services)
 {
+    if (!serialEnabled) {
+        ArcticcTco watchdog;
+        return arcticc_tco_detect(&watchdog) && arcticc_tco_previous_reset(&watchdog) == 0;
+    }
     EfiHandle *handles = 0;
     EfiSize count = 0;
     if (services->locateHandleBuffer(byProtocol, &pciGuid, 0, &count, &handles) || !handles)
@@ -719,7 +837,8 @@ static int verifyCandidate(const Volume *volume, const HealthRecord *health, con
     if (!volume->releaseArea)
         return verifyLegacyCandidate(volume->root);
     return release->size && equalBytes(health->nonce, release->sha256, sizeof health->nonce) &&
-           transferFile(volume->root, inboxEfi, slotB, 0) && verifyReleaseKernel(volume->root, release);
+           (volume->installed || transferFile(volume->root, inboxEfi, slotB, 0)) &&
+           verifyReleaseKernel(volume->root, release);
 }
 
 static int stageCandidate(const Volume *volume)
@@ -778,8 +897,9 @@ static int copyReleaseKernel(const Volume *volume, const ReleaseRecord *release)
 static int stageRelease(const Volume *volume, const ReleaseRecord *release)
 {
     return commitState(volume, stateStaging) &&
-           transferFile(volume->root, inboxEfi, slotB, 1) && copyReleaseKernel(volume, release) &&
-           !volume->disk->flushBlocks(volume->disk) && transferFile(volume->root, inboxEfi, slotB, 0) &&
+           (volume->installed || transferFile(volume->root, inboxEfi, slotB, 1)) && copyReleaseKernel(volume, release) &&
+           !volume->disk->flushBlocks(volume->disk) &&
+           (volume->installed || transferFile(volume->root, inboxEfi, slotB, 0)) &&
            verifyReleaseKernel(volume->root, release) && prepareReleaseHealth(volume, release) &&
            commitState(volume, stateReady);
 }
@@ -812,9 +932,9 @@ static EfiStatus bootChild(EfiBootServices *services, EfiHandle image, const Vol
 
 EfiStatus EFIAPI efiMain(EfiHandle image, EfiSystemTable *system)
 {
-    if (!qemuMachine())
-        return aborted;
-    configureSerial();
+    serialEnabled = qemuMachine();
+    if (serialEnabled)
+        configureSerial();
     EfiBootServices *services = system->bootServices;
     Volume volume = {0};
     if (!openVolume(services, image, &volume)) {
@@ -826,7 +946,7 @@ EfiStatus EFIAPI efiMain(EfiHandle image, EfiSystemTable *system)
     HealthRecord health = readHealth(&volume);
     ReleaseRecord release = readRelease(&volume);
     if (volume.releaseArea) {
-        if (newRelease(&release, phase, &health)) {
+        if (newRelease(&volume, &release, phase, &health)) {
             if (stageRelease(&volume, &release)) {
                 logLine("\r\nARCTICC AB RELEASE STAGED\r\n");
                 phase = stateReady;
@@ -845,16 +965,29 @@ EfiStatus EFIAPI efiMain(EfiHandle image, EfiSystemTable *system)
             phase = stateStaging;
         }
     }
-    if (phase == stateAttempted && health.phase == healthConfirmed && !watchdogDidNotReset(services)) {
-        logLine("\r\nARCTICC AB REJECT B WATCHDOG STATUS\r\n");
-        if (!commitState(&volume, stateStaging))
+    const unsigned acceptedHealth = volume.installed ? healthClean : healthConfirmed;
+    const int previousB = phase == stateAttempted || (volume.installed && phase == stateAccepted);
+    const int watchdogReset = previousB && (health.phase == acceptedHealth ||
+                              (volume.installed && health.phase == healthConfirmed)) && !watchdogDidNotReset(services);
+    const int uncleanRestart = previousB && volume.installed && health.phase != healthClean;
+    if (watchdogReset || uncleanRestart) {
+        if (watchdogReset)
+            logLine("\r\nARCTICC AB REJECT B WATCHDOG STATUS\r\n");
+        if (uncleanRestart)
+            logLine("\r\nARCTICC AB REJECT B UNCLEAN RESTART\r\n");
+        if (!commitState(&volume, stateStaging)) {
             logLine("\r\nARCTICC AB REJECT B STATE WRITE FAILED\r\n");
+        } else if (volume.installed && (health.phase == healthConfirmed || health.phase == healthClean) &&
+                   !rearmHealth(&volume, &health)) {
+            logLine("\r\nARCTICC AB REJECT B HEALTH WRITE FAILED\r\n");
+        }
         phase = stateStaging;
     }
-    if ((phase == stateAttempted || phase == stateAccepted) && health.phase == healthConfirmed &&
-        verifyCandidate(&volume, &health, &release) && (phase == stateAccepted || commitState(&volume, stateAccepted))) {
+    if ((phase == stateAttempted || phase == stateAccepted) && health.phase == acceptedHealth &&
+        verifyCandidate(&volume, &health, &release) && (phase == stateAccepted || commitState(&volume, stateAccepted)) &&
+        (!volume.installed || rearmHealth(&volume, &health))) {
         logLine(phase == stateAccepted ? "\r\nARCTICC AB KEEP B\r\n" : "\r\nARCTICC AB PROMOTE B\r\n");
-        bootChild(services, image, &volume, promotedSlotB);
+        bootChild(services, image, &volume, volume.installed ? slotB : promotedSlotB);
         logLine("\r\nARCTICC AB REJECT B\r\n");
         if (!commitState(&volume, stateStaging))
             logLine("\r\nARCTICC AB REJECT B STATE WRITE FAILED\r\n");
