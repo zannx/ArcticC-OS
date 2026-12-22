@@ -111,12 +111,12 @@ jobs:
           update: true
           install: >-
             mingw-w64-ucrt-x86_64-gcc
-            mingw-w64-ucrt-x86_64-qemu=11.1.4-1
+            mingw-w64-ucrt-x86_64-qemu=11.2.0-1
 
       - name: Verify the installed MSYS2 QEMU version
         shell: msys2 {0}
         run: |
-          pacman -Q mingw-w64-ucrt-x86_64-qemu | grep -Fx 'mingw-w64-ucrt-x86_64-qemu 11.1.4-1'
+          pacman -Q mingw-w64-ucrt-x86_64-qemu | grep -Fx 'mingw-w64-ucrt-x86_64-qemu 11.2.0-1'
 
       - name: Select the UCRT64 compiler and emulator
         run: |
