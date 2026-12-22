@@ -62,7 +62,7 @@ if ($Healthy) {
     $compilerSource = Join-Path $fixture 'compiler-source'
     $bundle = Join-Path $compilerSource 'compiler-source.tar'
     New-Item -ItemType Directory -Path $compilerSource | Out-Null
-    git -C (Join-Path $repo 'toolchain/ArcticC') archive --format=tar "--output=$bundle" HEAD ArcticC Lib Examples global.json README.md
+    git -C (Join-Path $repo 'toolchain/ArcticC') archive --format=tar "--output=$bundle" HEAD ArcticC Lib Examples global.json README.md LICENSE LICENSING.md LICENSES
     if ($LASTEXITCODE -ne 0) { throw 'Could not archive the pinned compiler source.' }
     tar -xf $bundle -C $compilerSource
     if ($LASTEXITCODE -ne 0) { throw 'Could not unpack the pinned compiler source.' }
