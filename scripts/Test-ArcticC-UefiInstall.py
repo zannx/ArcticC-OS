@@ -52,7 +52,16 @@ class Guest:
         except queue.Empty as error:
             raise RuntimeError("QMP did not respond.") from error
         if message is None:
-            raise RuntimeError("QEMU closed its QMP channel.")
+            try:
+                exit_code = self.process.wait(timeout=1)
+                status = f"exit code {exit_code} (0x{exit_code & 0xFFFFFFFF:08x})"
+            except subprocess.TimeoutExpired:
+                status = "process still running"
+            try:
+                stderr = self.serial_file.with_name("qemu-stderr.log").read_text(encoding="utf-8", errors="replace")
+            except OSError:
+                stderr = ""
+            raise RuntimeError(f"QEMU closed its QMP channel ({status}). {stderr.strip()[-2048:]}".rstrip())
         return message
 
     def execute(self, command, arguments=None):

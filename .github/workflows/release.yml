@@ -112,6 +112,7 @@ jobs:
           install: >-
             mingw-w64-ucrt-x86_64-gcc
             mingw-w64-ucrt-x86_64-qemu=11.2.0-1
+            mingw-w64-ucrt-x86_64-ncurses
 
       - name: Verify the installed MSYS2 QEMU version
         shell: msys2 {0}
@@ -127,6 +128,9 @@ jobs:
           "ARCTICC_CI_QEMU=$qemu" >> $env:GITHUB_ENV
           $bin >> $env:GITHUB_PATH
           & $gcc --version
+          if ($LASTEXITCODE -ne 0) { throw "GCC failed to start (exit code $LASTEXITCODE)." }
+          & $qemu --version
+          if ($LASTEXITCODE -ne 0) { throw "QEMU failed to start (exit code $LASTEXITCODE)." }
         env:
           MSYS2_LOCATION: ${{ steps.msys2.outputs.msys2-location }}
 
@@ -264,10 +268,12 @@ jobs:
             build/release-ci/proof/proof.txt
             build/release-ci/proof/serial.log
             build/release-ci/proof/qemu-stderr.log
+            build/release-ci/proof/qemu-arguments.json
             build/release-ci/proof/qmp-events.json
             build/release-ci/project-proof/proof.txt
             build/release-ci/project-proof/serial.log
             build/release-ci/project-proof/qemu-stderr.log
+            build/release-ci/project-proof/qemu-arguments.json
             build/release-ci/project-proof/qmp-events.json
           if-no-files-found: ignore
 
