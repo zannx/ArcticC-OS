@@ -37,6 +37,9 @@ jobs:
         working-directory: build
         run: sha256sum --check ArcticC-OS.bin.sha256
 
+      - name: Archive the corresponding source
+        run: python3 scripts/Archive-ArcticC-Source.py build/ArcticC-OS.source.zip
+
       - name: Upload the kernel and checksum
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
@@ -45,4 +48,5 @@ jobs:
             build/ArcticC-OS.bin
             build/ArcticC-OS.bin.sha256
             build/ArcticC-OS.update
+            build/ArcticC-OS.source.zip
           if-no-files-found: error

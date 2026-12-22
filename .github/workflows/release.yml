@@ -40,6 +40,7 @@ jobs:
       commit: ${{ steps.tested.outputs.commit }}
       version: ${{ steps.tested.outputs.version }}
       sha256: ${{ steps.tested.outputs.sha256 }}
+      source_sha256: ${{ steps.tested.outputs.source_sha256 }}
       asset: ${{ steps.tested.outputs.asset }}
       source_asset: ${{ steps.tested.outputs.source_asset }}
     steps:
@@ -221,9 +222,12 @@ jobs:
           }
           $commit = git rev-parse HEAD
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          & $env:ARCTICC_CI_PYTHON -B scripts/Archive-ArcticC-Source.py "$root/package/ArcticC-OS.source.zip"
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          $sourceSha = (Get-FileHash "$root/package/ArcticC-OS.source.zip" -Algorithm SHA256).Hash.ToLowerInvariant()
           $version = git show HEAD:VERSION
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
-          @("commit=$commit", "version=$version", "sha256=$sha256", "asset=arcticc-tested-$env:GITHUB_RUN_ID-$env:GITHUB_RUN_ATTEMPT") >> $env:GITHUB_OUTPUT
+          @("commit=$commit", "version=$version", "sha256=$sha256", "source_sha256=$sourceSha", "asset=arcticc-tested-$env:GITHUB_RUN_ID-$env:GITHUB_RUN_ATTEMPT") >> $env:GITHUB_OUTPUT
           if ($env:MAINTENANCE -ceq 'true') {
             git update-ref refs/heads/arcticc-tested-maintenance $commit
             if ($LASTEXITCODE) { exit $LASTEXITCODE }
@@ -240,6 +244,7 @@ jobs:
             build/release-ci/package/ArcticC-OS.bin
             build/release-ci/package/ArcticC-OS.bin.sha256
             build/release-ci/package/ArcticC-OS.update
+            build/release-ci/package/ArcticC-OS.source.zip
           if-no-files-found: error
 
       - name: Keep the source commit used by the tests
@@ -312,15 +317,16 @@ jobs:
           TESTED_COMMIT: ${{ needs.test.outputs.commit }}
           TESTED_VERSION: ${{ needs.test.outputs.version }}
           TESTED_SHA256: ${{ needs.test.outputs.sha256 }}
+          TESTED_SOURCE_SHA256: ${{ needs.test.outputs.source_sha256 }}
           MAINTENANCE: ${{ inputs.maintenance }}
           MAINTENANCE_FIELD: ${{ inputs.field }}
           MAINTENANCE_BEFORE: ${{ inputs.before }}
           MAINTENANCE_AFTER: ${{ inputs.after }}
         run: |
-          assets=(ArcticC-OS.bin ArcticC-OS.bin.sha256 ArcticC-OS.update)
+          assets=(ArcticC-OS.bin ArcticC-OS.bin.sha256 ArcticC-OS.update ArcticC-OS.source.zip)
           api="repos/$GH_REPO"
           [[ $TESTED_VERSION =~ ^(0|[1-9][0-9]{0,4})\.(0|[1-9][0-9]{0,4})\.(0|[1-9][0-9]{0,4})$ ]]
-          [[ $TESTED_COMMIT =~ ^[0-9a-f]{40}$ && $TESTED_SHA256 =~ ^[0-9a-f]{64}$ ]]
+          [[ $TESTED_COMMIT =~ ^[0-9a-f]{40}$ && $TESTED_SHA256 =~ ^[0-9a-f]{64}$ && $TESTED_SOURCE_SHA256 =~ ^[0-9a-f]{64}$ ]]
           tag="v$TESTED_VERSION"
           tag_ref="refs/tags/$tag"
           [[ $RELEASE_REF == refs/heads/main || $RELEASE_REF == "$tag_ref" ]]
@@ -328,6 +334,7 @@ jobs:
           (( size >= 4096 && size <= 8388608 ))
           cmp <(printf '%s  ArcticC-OS.bin\n' "$TESTED_SHA256") ArcticC-OS.bin.sha256
           sha256sum --check ArcticC-OS.bin.sha256
+          printf '%s  ArcticC-OS.source.zip\n' "$TESTED_SOURCE_SHA256" | sha256sum --check
           cmp <(printf 'ArcticC-OS-Update-v1\nversion=%s\nsize=%s\nsha256=%s\n' "$TESTED_VERSION" "$size" "$TESTED_SHA256") ArcticC-OS.update
 
           latest=$(gh api "$api/releases/latest" --jq .tag_name)
@@ -438,7 +445,7 @@ jobs:
             gh release upload "$tag" "${missing[@]}"
           fi
           uploaded=$(gh api "$api/releases/$release_id/assets")
-          [[ $(jq length <<< "$uploaded") == 3 ]]
+          [[ $(jq length <<< "$uploaded") == ${#assets[@]} ]]
           for file in "${assets[@]}"; do
             read -r digest _ < <(sha256sum "$file")
             jq -e --arg file "$file" --arg digest "sha256:$digest" \

@@ -100,4 +100,8 @@ GitHub Actions ob spremembah preveri gradnjo, zapis posodobitve v režo B, uspe�
 
 ## Licenca
 
-Izvorna koda je na voljo pod [licenco MIT](LICENSE).
+Izvorna koda ArcticC OS je na voljo pod [GNU GPL, različica 2 (GPL-2.0-only)](LICENSE). Izvajalne knjižnice in javni SDK, ki so izrecno označeni z MIT, omogočajo razvoj aplikacij pod licenco po izbiri njihovega avtorja. Neodvisni programi, ki uporabljajo javni sistemski vmesnik, zaradi tega sami po sebi ne postanejo predmet GPL.
+
+Izjeme, licence tretjih oseb in obseg licence so navedeni v [LICENSES/README.md](LICENSES/README.md). Podmodul `toolchain/ArcticC` ima lastne licenčne pogoje. Prejšnje izdaje ohranijo licence, pod katerimi so bile izdane.
+
+Nove binarne izdaje vsebujejo tudi arhiv ustrezne izvorne kode `ArcticC-OS.source.zip` z natančno revizijo sistema, pripetega podmodula in gradbenimi skriptami. Za gradnjo iz Git repozitorija uporabite ustrezni označeni commit in `git submodule update --init --recursive`. Kadar binarno sliko distribuirate zunaj GitHub Releases, lahko arhiv natančne potrjene revizije izdelate z `python scripts/Archive-ArcticC-Source.py build/ArcticC-OS.source.zip`.
