@@ -36,9 +36,10 @@ export func izberi(vrednost, znak) {
         if (racunDesnoVneseno) {
             rezultat = izracun(racunLevo, vrednost, racunOperacija);
             if (rezultat == null) {
-                return vrednost;
+                vrednost = racunLevo;
+            } else {
+                vrednost = rezultat;
             }
-            vrednost = rezultat;
         } else {
             vrednost = racunLevo;
         }
@@ -69,7 +70,8 @@ export func rezultat(vrednost) {
     }
     izracunano = izracun(levo, desno, operacija);
     if (izracunano == null) {
-        return vrednost;
+        pocisti();
+        return levo;
     }
     dodajRezultat(izracunano);
     racunPonoviOperacijo = operacija;
