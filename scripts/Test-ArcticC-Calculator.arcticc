@@ -1,0 +1,27 @@
+° After build.ps1, run with dotnet build/toolchain/ArcticC.dll run scripts/Test-ArcticC-Calculator.arcticc °
+import "../ui/apps/racunalo/izracuni.arcticc" as r;
+
+° Keep the last valid result and memory across division by zero. °
+r.pomnilnikShrani(42);
+vnos = r.stevka(r.izberi(8, 1), 1);
+assert(r.rezultat(vnos) == 9);
+vnos = r.stevka(r.izberi(9, 4), 0);
+assert(r.rezultat(vnos) == 9);
+assert(r.rezultat(9) == 9);
+assert(r.stevka(9, 7) == 7);
+assert(r.zgodovinaPremik(0) == 9);
+assert(r.pomnilnikPriklic() == 42);
+
+° A new operator after a failed remainder must use the previous left operand. °
+vnos = r.stevka(r.izberi(9, 5), 0);
+vnos = r.izberi(vnos, 1);
+assert(vnos == 9);
+assert(r.rezultat(r.stevka(vnos, 2)) == 11);
+
+° Repeating +1 at the upper limit must clear the pending repeat. °
+vnos = r.stevka(r.izberi(2147483646, 1), 1);
+assert(r.rezultat(vnos) == 2147483647);
+assert(r.rezultat(2147483647) == 2147483647);
+assert(r.rezultat(3) == 3);
+assert(r.stevka(2147483647, 3) == 3);
+assert(r.zgodovinaPremik(1) == 11);
